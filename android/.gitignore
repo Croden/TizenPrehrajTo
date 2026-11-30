@@ -1,0 +1,10 @@
+.gradle/
+build/
+app/build/
+local.properties
+# zavaděč s přibaleným modem – generuje build-android.js
+app/src/main/assets/
+# podpisový klíč – jen lokálně, nikdy do repa
+keystore.properties
+*.jks
+*.keystore

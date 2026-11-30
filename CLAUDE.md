@@ -2,7 +2,7 @@
 
 ## Co to je
 
-TizenBrew modul (`packageType: "mods"`) wrappující https://prehrajto.cz/ pro Samsung Neo QLED QE100QN80F (Tizen) s nainstalovaným TizenBrew + TizenBrewInstaller. Mod = injektovaný JS/CSS do webu na TV. Alternativně **LG webOS** aplikace `prehrajto-lg.ipk` (viz níže) se stejným modem. Uživatel má smart ovladač (šipky, Enter, Back, media klávesy) — barevná tlačítka nejsou potřeba.
+TizenBrew modul (`packageType: "mods"`) wrappující https://prehrajto.cz/ pro Samsung Neo QLED QE100QN80F (Tizen) s nainstalovaným TizenBrew + TizenBrewInstaller. Mod = injektovaný JS/CSS do webu na TV. Alternativně **LG webOS** aplikace `prehrajto-lg.ipk` (viz níže) se stejným modem. Třetí varianta je **Android TV** aplikace `prehrajto-android.apk` (viz níže). Uživatel má smart ovladač (šipky, Enter, Back, media klávesy) — barevná tlačítka nejsou potřeba.
 
 **Komunikace vždy česky.**
 
@@ -25,6 +25,7 @@ TizenBrew modul (`packageType: "mods"`) wrappující https://prehrajto.cz/ pro S
 - `start.js` (`npm start`) — lokální dev proxy na **:3003**: přepisuje prehrajto.cz, stripuje CSP/X-Frame-Options, injektuje build; `/__tv` = iframe 1920×1080 škálovaný do okna. Klávesy v náhledu: Esc=Back, PgUp/PgDn=Channel, F1–F4 media. Restart: `fuser -k 3003/tcp; nohup node start.js > /tmp/proxy.log 2>&1 &`.
 - `encrypt-key.js` — vyrábí `src/tmdbKey.enc` z `.env` (spouští jen uživatel svým heslem).
 - `tests/` — Playwright testy (viz níže).
+- `android/` + `build-android.js` (`npm run build:android`) → `prehrajto-android.apk` v kořeni (**commituje se**, odkaz z README). Viz sekce Android TV. `npm run build:all` = build + LG + Android.
 - `webos/` + `build-webos.js` (`npm run build:webos`) → `prehrajto-lg.ipk` v kořeni (**commituje se**, odkaz z README). Viz sekce LG webOS.
 
 ## LG webOS (od v1.18.0)
@@ -35,6 +36,17 @@ TizenBrew modul (`packageType: "mods"`) wrappující https://prehrajto.cz/ pro S
 - Klávesy LG: Zpět 461, Channel ▲/▼ 33/34 (na PC PageUp/PageDown → mapuje se **jen** na webOS, `IS_WEBOS` = `window.PalmSystem` / UA „Web0S"), media stejné jako Tizen. V `onKeyDown` vždy `keyOf(e)`, ne `e.keyCode`. Ukončení na webOS `window.close()`.
 - LG je pomalejší: v doporučeních se posun mezi postery **neanimuje** (`RECO_INSTANT = IS_WEBOS` – řada i okno rovnou skočí); Samsung a prohlížeč animují dál.
 - Na LG TV testuje uživatel; v Playwrightu se webOS simuluje `window.PalmSystem = {}` (`test_webos`).
+
+## Android TV (od v1.21.0)
+
+- `android/` = malý Gradle projekt (Java, jedna aktivita `MainActivity` s WebView přes celou obrazovku, `androidx.webkit`). Cíl mj. projektor **XGIMI Halo** uživatele (ovladač bez media/Channel kláves).
+- Mod se vkládá při startu dokumentu (`WebViewCompat.addDocumentStartJavaScript`, jen origin prehrajto.cz; starý WebView → záloha v `onPageStarted/Finished`). V `assets/loader.js` je **stejný zavaděč jako na LG** (`webos/loader.js` + přibalený `dist/userScript.js`, generuje `build-android.js`, gitignored) → release přes CDN aktualizuje i Android.
+- **Šířka stránky:** Android TV má při 1080p hustotu 2× → `device-width` 960 px. Aplikace proto při startu dokumentu přepisuje `meta viewport` na `width=1920` (`VIEWPORT_JS` v Javě) + `useWideViewPort`/`loadWithOverviewMode` → stránka 1920×1080 v měřítku 0,5. Přepis `Configuration.densityDpi` WebView ignoruje (vyzkoušeno).
+- **Klávesy překládá aktivita** (`dispatchKeyEvent` → syntetický `keydown` s kódy Tizenu): Zpět 10009, média, Channel ▲/▼ 427/428, **Menu = 428 (titulky)**. Šipky a OK předává WebView sám (37–40, 13). Na stránce bez modu (chyba, cizí web) řeší Zpět aplikace (`goBack`/`finish`).
+- Mod: `IS_ANDROID` = existuje most `window.PtAndroid` (jediná metoda `exit()`), `exitApp()` ho volá. Vyskakovací okna se zahazují (`onCreateWindow` → false), z UA se odstraňuje „Mobile".
+- **Build:** potřebuje Android SDK (`ANDROID_HOME`, výchozí `~/Android/Sdk`; platforma 34, build-tools 34) a **podpisový klíč** `android/release.jks` + `android/keystore.properties` (gitignored, **nikdy nevypisovat ani necommitovat**; bez stejného klíče nejde nainstalovat aktualizace přes starou verzi). Místní JDK nemá `jlink` → projekt cílí na Javu 8 (nezvyšovat). `versionCode` = major·10000 + minor·100 + patch.
+- **Emulátor:** AVD `pt_tv` (Android TV 14, 1080p): `~/Android/Sdk/emulator/emulator -avd pt_tv -no-window -no-audio -gpu swiftshader_indirect`, ladicí build `cd android && ./gradlew assembleDebug` (jen ten má zapnuté ladění WebView → `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>` a CDP), klávesy `adb shell input keyevent KEYCODE_…`, obrazovka `adb exec-out screencap -p`. Ladicí a release build mají jiný podpis – před instalací druhého odinstalovat.
+- Ikony: `node android/make-icons.js` (ikona + banner 320×180 pro domovskou obrazovku TV).
 
 ## Tmavý motiv webu
 
@@ -78,7 +90,7 @@ Stopy webu se na TV nevykreslí (UA Tizenu nemá „Chrome" → video.js použij
 ## Testování
 
 - **Na TV testovat nejde** — testuje uživatel a dává feedback. Před vydáním vždy ověřit Playwright testy + případně náhledem přes proxy.
-- Testy (spouštět **z kořene repa**, potřebují `.env` a build v `dist/`): `test_reco` (25 – vč. virtualizace řady a fade vpravo), `test_restore` (20, bez bfcache – Zpět = `page.goBack()`), `test_scroll` (10 – vč. skoku bez animace na LG), `test_ui` (34 – načítání, hlavička, skeleton, řada na šířku, badge dostupnosti, srdíčko, plynulý scroll, Filtry), `test_launch` (12 – start do doporučení, fokus na 1. položku, redirect `/`), `test_badges` (49 – puntík stavu, obnova při fokusu, šířka karet ve hledání s 1 výsledkem, dabing vylučovací metodou, prázdné hledání se ověřuje 2×, hláška při omezeném hledání, starší filmy po fokusu, Doporučené, nejlepší verze v hledání, historie, typografie karet, pozadí dlaždice při fokusu), `test_scrape` (9 – limiter, 429, limit podle přihlášení), `test_movie` (25 – dlaždice filmu v hledání, backdrop na oblíbených/sledovaných vč. seriálů a „zašuměných" názvů, střídání náhledů; `SHOT=<adresář>` uloží screenshoty), `test_subs` (13 – vlastní titulky), `test_season` (23 – vánoční pás podle data, červený přes celou šířku, scéna pod postery, animace sáňkaře, šedé novinky, trvalý sníh; `SHOT=<adresář>`), `test_webos` (15 – zavaděč LG, klávesy LG, tmavý motiv; potřebuje `npm run build:webos`). Používají `executablePath: '/usr/bin/google-chrome'` a mock HTML stránek prehrajto (route intercept). Limiter dotazů se v testech zrychluje přes `window.__PT_SCRAPE__` (init script před modem).
+- Testy (spouštět **z kořene repa**, potřebují `.env` a build v `dist/`): `test_reco` (25 – vč. virtualizace řady a fade vpravo), `test_restore` (20, bez bfcache – Zpět = `page.goBack()`), `test_scroll` (10 – vč. skoku bez animace na LG), `test_ui` (34 – načítání, hlavička, skeleton, řada na šířku, badge dostupnosti, srdíčko, plynulý scroll, Filtry), `test_launch` (12 – start do doporučení, fokus na 1. položku, redirect `/`), `test_badges` (49 – puntík stavu, obnova při fokusu, šířka karet ve hledání s 1 výsledkem, dabing vylučovací metodou, prázdné hledání se ověřuje 2×, hláška při omezeném hledání, starší filmy po fokusu, Doporučené, nejlepší verze v hledání, historie, typografie karet, pozadí dlaždice při fokusu), `test_scrape` (9 – limiter, 429, limit podle přihlášení), `test_movie` (25 – dlaždice filmu v hledání, backdrop na oblíbených/sledovaných vč. seriálů a „zašuměných" názvů, střídání náhledů; `SHOT=<adresář>` uloží screenshoty), `test_subs` (13 – vlastní titulky), `test_season` (23 – vánoční pás podle data, červený přes celou šířku, scéna pod postery, animace sáňkaře, šedé novinky, trvalý sníh; `SHOT=<adresář>`), `test_webos` (15 – zavaděč LG, klávesy LG, tmavý motiv; potřebuje `npm run build:webos`), `test_android` (8 – zavaděč v APK, ukončení přes `PtAndroid`, přepis viewportu; potřebuje `npm run build:android`). Používají `executablePath: '/usr/bin/google-chrome'` a mock HTML stránek prehrajto (route intercept). Limiter dotazů se v testech zrychluje přes `window.__PT_SCRAPE__` (init script před modem).
 - `test_scroll` simuluje TV vypnutím `scrollIntoView` — tak se chytají chyby staré platformy.
 - Výstup testů: řádky `OK`/`FAIL` — po změně chování modu testy aktualizovat.
 
@@ -87,7 +99,7 @@ Stopy webu se na TV nevykreslí (UA Tizenu nemá „Chrome" → video.js použij
 Uživatel chce změny **rovnou vydávat** (testuje je pak na TV). Přesný postup:
 
 1. Bump `version` v `package.json`.
-2. `npm run build:webos` (= build + `prehrajto-lg.ipk`; dist/ i .ipk se commitují).
+2. `npm run build:all` (= build + `prehrajto-lg.ipk` + `prehrajto-android.apk`; dist/, .ipk i .apk se commitují).
 3. `git add` + commit (zpráva `vX.Y.Z: ...`).
 4. **Lightweight tag** `vX.Y.Z` na release commit (uživatel výslovně chce kompletní tagy).
 5. `git push origin main vX.Y.Z`.
@@ -101,4 +113,4 @@ Uživatel chce změny **rovnou vydávat** (testuje je pak na TV). Přesný postu
 
 ## README
 
-README psát pro uživatele repa, **stručně**: instalace Samsung (TizenBrew) + LG (.ipk přes webOS Dev Manager), krátké ovládání — **bez** výčtu funkcí a bez build/release sekcí.
+README psát pro uživatele repa, **stručně**: instalace Samsung (TizenBrew) + LG (.ipk přes webOS Dev Manager) + Android TV (.apk), krátké ovládání — **bez** výčtu funkcí a bez build/release sekcí.

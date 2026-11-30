@@ -1,7 +1,7 @@
 {
   "name": "tizenprehrajto",
   "appName": "TizenPrehrajTo",
-  "version": "1.20.1",
+  "version": "1.21.0",
   "description": "TizenBrew mod: prehrajto.cz wrapper s vlastním CSS/JS pro Samsung TV",
   "packageType": "mods",
   "websiteURL": "https://prehrajto.cz/oblibena-videa/",
@@ -20,6 +20,8 @@
     "start": "node build.js && node start.js",
     "build": "node build.js",
     "build:webos": "node build.js && node build-webos.js",
+    "build:android": "node build.js && node build-android.js",
+    "build:all": "node build.js && node build-webos.js && node build-android.js",
     "purge": "curl -s https://purge.jsdelivr.net/gh/Croden/TizenPrehrajTo@main/package.json && curl -s https://purge.jsdelivr.net/gh/Croden/TizenPrehrajTo@main/dist/userScript.js && echo"
   },
   "license": "MIT",

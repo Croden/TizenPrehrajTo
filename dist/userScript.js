@@ -41,6 +41,10 @@
   var IS_WEBOS = !!window.PalmSystem || /Web0S|webOS/.test(navigator.userAgent || '');
   var WEBOS_KEYS = { 461: KEY.BACK, 33: KEY.CHANNEL_UP, 34: KEY.CHANNEL_DOWN };
 
+  // Android TV (aplikace z .apk, viz android/): klávesy ovladače překládá
+  // na kódy Tizenu už aplikace, mod po ní chce jen ukončení
+  var IS_ANDROID = !!(window.PtAndroid && window.PtAndroid.exit);
+
   function keyOf(e) {
     var k = e.keyCode;
     if (IS_WEBOS && WEBOS_KEYS[k]) return WEBOS_KEYS[k];
@@ -167,6 +171,10 @@
         // webOS: aplikace se zavře zavřením okna (Zpět je vypnuté pro
         // systém – disableBackHistoryAPI v appinfo.json)
         window.close();
+        return;
+      }
+      if (IS_ANDROID) {
+        window.PtAndroid.exit();
         return;
       }
       window.tizen.application.getCurrentApplication().exit();
