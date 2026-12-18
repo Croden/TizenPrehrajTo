@@ -956,6 +956,106 @@
       };
   }
 
+  var TMDB_ENC = "C4Dpa0ZQuhxgbRu77mgTZA/j4E3ofp/o57EAUaYoyvlXMVJYXoFEM/JKhbNpPs6BTQ3VyHD/OamJuQKH00EqBd7uu5dPXLaKCvzgbQ==";
+  var TMDB_LS_KEY = 'tizenprehrajto.tmdbKey';
+  var TMDB_PBKDF2_ITERATIONS = 120000;
+  function getTmdbKey() {
+      try {
+          return localStorage.getItem(TMDB_LS_KEY);
+      }
+      catch (e) {
+          return null;
+      }
+  }
+  function b64ToBytes(b64) {
+      var bin = atob(b64);
+      var out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++)
+          out[i] = bin.charCodeAt(i);
+      return out;
+  }
+  function decryptTmdbKey(password) {
+      var subtle = window.crypto && window.crypto.subtle;
+      if (!subtle)
+          return Promise.reject(new Error('no webcrypto'));
+      var data = b64ToBytes(TMDB_ENC);
+      var salt = data.slice(0, 16);
+      var iv = data.slice(16, 28);
+      var ct = data.slice(28);
+      return subtle.importKey('raw', new TextEncoder().encode(password), { name: 'PBKDF2' }, false, ['deriveKey'])
+          .then(function (base) {
+          return subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: TMDB_PBKDF2_ITERATIONS, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      })
+          .then(function (key) { return subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, ct); })
+          .then(function (buf) { return new TextDecoder().decode(buf); });
+  }
+  function tmdbFetch(row, page) {
+      var params = row.params.replace(/@today(-(\d+))?/g, function (_m, _g, days) {
+          var d = new Date(Date.now() - (days ? parseInt(days, 10) : 0) * 86400000);
+          return d.toISOString().slice(0, 10);
+      });
+      return tmdbGet(row.path, '&include_adult=false&page=' + page + params);
+  }
+  function searchTmdb(kind, query, year) {
+      var params = '&include_adult=false&query=' + encodeURIComponent(query) +
+          (year ? '&primary_release_year=' + year : '');
+      return tmdbGet('/search/' + kind, params);
+  }
+  function movieDetail(id) {
+      return tmdbGet('/movie/' + id, '&append_to_response=credits,alternative_titles');
+  }
+  function englishTitle(id) {
+      return tmdbGet('/movie/' + id, '', 'en-US').then(function (d) { return d.title || ''; });
+  }
+  function tmdbGet(path, params, language) {
+      if (language === void 0) { language = 'cs-CZ'; }
+      var url = 'https://api.themoviedb.org/3' + path +
+          '?api_key=' + encodeURIComponent(getTmdbKey() || '') + '&language=' + language + (params || '');
+      return fetch(url).then(function (res) {
+          if (!res.ok)
+              throw new Error('TMDB ' + res.status);
+          return res.json();
+      });
+  }
+
+  var names = persistentMap('tizenprehrajto.englishTitles', 400);
+  var flushTitles = names.flush;
+  var pending = {};
+  function distinct(movie, title) {
+      return normTitle(movie.title) === normTitle(title) ? '' : title;
+  }
+  function knownEnglish(movie) {
+      if (movie.language === 'en' && movie.orig)
+          return distinct(movie, movie.orig);
+      if (!movie.id || !movie.language)
+          return '';
+      var saved = names.get(String(movie.id));
+      if (saved && Date.now() - saved.t < 30 * 86400000)
+          return distinct(movie, saved.title);
+      return undefined;
+  }
+  function resolveEnglish(movie) {
+      var known = knownEnglish(movie);
+      if (known !== undefined)
+          return Promise.resolve(known);
+      var id = movie.id;
+      var running = pending[id];
+      if (running)
+          return running;
+      var request = new Promise(function (resolve, reject) {
+          var timeout = setTimeout(function () { return reject(new Error('TMDB timeout')); }, 1800);
+          englishTitle(id).then(function (title) {
+              clearTimeout(timeout);
+              names.set(String(id), { title: title, t: Date.now() });
+              resolve(distinct(movie, title));
+          }, function (err) { clearTimeout(timeout); reject(err); });
+      });
+      pending[id] = request;
+      var clear = function () { delete pending[id]; };
+      request.then(clear, clear);
+      return request;
+  }
+
   var failures = persistentMap('tizenprehrajto.decode', 64);
   var format = function (info) { return [info.codec, info.resolution, info.hdr].join('|'); };
   function compatibilityPenalty(info) {
@@ -987,6 +1087,89 @@
                   failures.flush();
               }
           });
+  }
+
+  var cache = persistentMap('tizenprehrajto.avail5', 4000);
+  var AVAIL_REFRESH = 24 * 60 * 60 * 1000;
+  var reloadChecks = cache.reload;
+  function flushAvailability() {
+      cache.flush();
+      flushTitles();
+  }
+  function cached(m) {
+      return cache.get(availKey(m)) || cache.get(m.year + '|' + m.title);
+  }
+  function checkFor(m, query) {
+      var _a;
+      var entry = cached(m);
+      if (!entry || (entry.query || m.title) === query)
+          return entry;
+      return ((_a = entry.other) === null || _a === void 0 ? void 0 : _a.query) === query ? entry.other : undefined;
+  }
+  function fresh(entry) {
+      var preferred = adultMode ? entry.sub : entry.cz == null ? entry.d : entry.cz;
+      return Date.now() - entry.t < (preferred && !entry.low ? 60 : 1) * AVAIL_REFRESH;
+  }
+  function availCacheGet(m) {
+      var _a;
+      var entry = cached(m);
+      if (!entry)
+          return;
+      var en = knownEnglish(m);
+      var primary = checkFor(m, adultMode && en || m.title);
+      if (primary === null || primary === void 0 ? void 0 : primary.n)
+          return primary;
+      if (entry.n)
+          return entry;
+      if ((_a = entry.other) === null || _a === void 0 ? void 0 : _a.n)
+          return entry.other;
+      if (en === '' || (en && checkFor(m, en) && checkFor(m, m.title)))
+          return entry;
+  }
+  function searchTarget(m, english) {
+      if (!english)
+          return m.title;
+      var query = adultMode ? english : m.title;
+      var other = adultMode ? m.title : english;
+      var first = checkFor(m, query);
+      var second = checkFor(m, other);
+      return first && !first.n && fresh(first) && (second === null || second === void 0 ? void 0 : second.n) ? other : query;
+  }
+  function summarize(m, items, query) {
+      var prior = cached(m);
+      var runtime = m.runtime || (prior === null || prior === void 0 ? void 0 : prior.runtime);
+      var aliases = (m.aliases || (prior === null || prior === void 0 ? void 0 : prior.aliases) || []).slice();
+      if (query !== m.title && query !== m.orig && aliases.indexOf(query) === -1)
+          aliases.push(query);
+      var movie = Object.assign({}, m, { runtime: runtime, aliases: aliases });
+      return Object.assign(summarizeVersions(items, movie, compatibilityPenalty), { query: query, runtime: runtime, aliases: aliases, t: Date.now() });
+  }
+  function storeCheck(m, result, missed) {
+      var old = cached(m);
+      if (missed && missed !== result.query) {
+          result.other = { query: missed, n: 0, d: 0, t: Date.now() };
+      }
+      else if (old) {
+          var other = (old.query || m.title) === result.query ? old.other : old;
+          if (other)
+              result.other = Object.assign({}, other, { query: other.query || m.title, other: undefined });
+      }
+      cache.set(availKey(m), result);
+  }
+  function updateFromSearch(m, items, query, missed) {
+      if (m.id && m.year && items.length && !location.search && document.getElementById('snippet-videoListing-videoListingWrapper')) {
+          var result = summarize(m, items, query);
+          if (result.n)
+              storeCheck(m, result, missed);
+      }
+  }
+  function invalidateDeletedVideo() {
+      var notice = document.querySelector('main h1, main .alert, main .callout');
+      if (!notice || !/video (?:bylo |je )?(?:smazáno|odstraněno|neexistuje)|video nebylo nalezeno/i.test(notice.textContent || ''))
+          return;
+      var path = location.pathname.replace(/\/+$/, '');
+      cache.removeWhere(function (entry) { var _a, _b; return [entry.kids, entry.adult, (_a = entry.other) === null || _a === void 0 ? void 0 : _a.kids, (_b = entry.other) === null || _b === void 0 ? void 0 : _b.adult].some(function (choice) { return !!(choice === null || choice === void 0 ? void 0 : choice.href) && choice.href.replace(/\/+$/, '') === path; }); });
+      cache.flush();
   }
 
   var PILL_ORDER = ['reco', 'new'];
@@ -1255,81 +1438,14 @@
           scrapeTimer = setTimeout(scrapeDrain, minWait + 50);
   }
 
-  var TMDB_ENC = "C4Dpa0ZQuhxgbRu77mgTZA/j4E3ofp/o57EAUaYoyvlXMVJYXoFEM/JKhbNpPs6BTQ3VyHD/OamJuQKH00EqBd7uu5dPXLaKCvzgbQ==";
-  var TMDB_LS_KEY = 'tizenprehrajto.tmdbKey';
-  var TMDB_PBKDF2_ITERATIONS = 120000;
-  function getTmdbKey() {
-      try {
-          return localStorage.getItem(TMDB_LS_KEY);
-      }
-      catch (e) {
-          return null;
-      }
-  }
-  function b64ToBytes(b64) {
-      var bin = atob(b64);
-      var out = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++)
-          out[i] = bin.charCodeAt(i);
-      return out;
-  }
-  function decryptTmdbKey(password) {
-      var subtle = window.crypto && window.crypto.subtle;
-      if (!subtle)
-          return Promise.reject(new Error('no webcrypto'));
-      var data = b64ToBytes(TMDB_ENC);
-      var salt = data.slice(0, 16);
-      var iv = data.slice(16, 28);
-      var ct = data.slice(28);
-      return subtle.importKey('raw', new TextEncoder().encode(password), { name: 'PBKDF2' }, false, ['deriveKey'])
-          .then(function (base) {
-          return subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: TMDB_PBKDF2_ITERATIONS, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-      })
-          .then(function (key) { return subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, ct); })
-          .then(function (buf) { return new TextDecoder().decode(buf); });
-  }
-  function tmdbFetch(row, page) {
-      var params = row.params.replace(/@today(-(\d+))?/g, function (_m, _g, days) {
-          var d = new Date(Date.now() - (days ? parseInt(days, 10) : 0) * 86400000);
-          return d.toISOString().slice(0, 10);
-      });
-      return tmdbGet(row.path, '&include_adult=false&page=' + page + params);
-  }
-  function searchTmdb(kind, query, year) {
-      var params = '&include_adult=false&query=' + encodeURIComponent(query) +
-          (year ? '&primary_release_year=' + year : '');
-      return tmdbGet('/search/' + kind, params);
-  }
-  function movieDetail(id) {
-      return tmdbGet('/movie/' + id, '&append_to_response=credits,alternative_titles');
-  }
-  function englishTitle(id) {
-      return tmdbGet('/movie/' + id, '', 'en-US').then(function (d) { return d.title || ''; });
-  }
-  function tmdbGet(path, params, language) {
-      if (language === void 0) { language = 'cs-CZ'; }
-      var url = 'https://api.themoviedb.org/3' + path +
-          '?api_key=' + encodeURIComponent(getTmdbKey() || '') + '&language=' + language + (params || '');
-      return fetch(url).then(function (res) {
-          if (!res.ok)
-              throw new Error('TMDB ' + res.status);
-          return res.json();
-      });
-  }
-
   var AVAIL_FEW = 3;
-  var AVAIL_CACHE_KEY = 'tizenprehrajto.avail5';
-  var AVAIL_REFRESH = 24 * 60 * 60 * 1000;
   var AVAIL_DWELL_MS = 300;
-  var AVAIL_MAX_ENTRIES = 4000;
   var AVAIL_RETRY_DELAY = 60 * 1000;
   var AVAIL_MAX_RETRIES = 5;
   var AVAIL_MAX_BLOCKS = 5;
   var AVAIL_ZERO_RECHECK = (window.__PT_SCRAPE__ && window.__PT_SCRAPE__.zeroRecheck) || 30 * 1000;
   var AVAIL_START_DELAY = 1000;
   var RECO_MIN_VOTE = 7;
-  var cache = persistentMap(AVAIL_CACHE_KEY, AVAIL_MAX_ENTRIES);
-  var flushAvailability = cache.flush;
   var availJobs = {};
   var availQueue = [];
   setBackgroundCheck(function () { return availQueue.length > 0; });
@@ -1338,31 +1454,6 @@
   var availWaitingBg = false;
   var availReady = false;
   var availStartTimer = 0;
-  function availCacheGet(m) {
-      return cache.get(availKey(m)) || cache.get(m.year + '|' + m.title);
-  }
-  function availCacheSet(m, items, fromSearch) {
-      if (fromSearch === void 0) { fromSearch = false; }
-      var prior = availCacheGet(m);
-      var movie = Object.assign({}, m, { runtime: m.runtime || (prior === null || prior === void 0 ? void 0 : prior.runtime), aliases: m.aliases || (prior === null || prior === void 0 ? void 0 : prior.aliases) });
-      var result = summarizeVersions(items, movie, compatibilityPenalty);
-      if (fromSearch && !result.n)
-          return;
-      return cache.set(availKey(m), Object.assign(result, { runtime: movie.runtime, aliases: movie.aliases, t: Date.now() }));
-  }
-  function updateFromSearch(m, items) {
-      if (m.id && m.year && items.length && !location.search && document.getElementById('snippet-videoListing-videoListingWrapper')) {
-          availCacheSet(m, items, true);
-      }
-  }
-  function invalidateDeletedVideo() {
-      var notice = document.querySelector('main h1, main .alert, main .callout');
-      if (!notice || !/video (?:bylo |je )?(?:smazáno|odstraněno|neexistuje)|video nebylo nalezeno/i.test(notice.textContent || ''))
-          return;
-      var path = location.pathname.replace(/\/+$/, '');
-      cache.removeWhere(function (entry) { return [entry.kids, entry.adult].some(function (choice) { return !!(choice === null || choice === void 0 ? void 0 : choice.href) && choice.href.replace(/\/+$/, '') === path; }); });
-      cache.flush();
-  }
   function cancelAvailabilityQueue() {
       availQueue.length = 0;
       for (var _i = 0, _a = Object.keys(availJobs); _i < _a.length; _i++) {
@@ -1374,7 +1465,7 @@
       }
   }
   function reloadAvailability() {
-      cache.reload();
+      reloadChecks();
       allRecoCards().forEach(bindAvailability);
   }
   function applyAvailability(card, entry) {
@@ -1450,7 +1541,7 @@
       var key = availKey(m);
       var inQ = availQueue.indexOf(key);
       if (!availJobs[key])
-          availJobs[key] = { movie: m };
+          availJobs[key] = { movie: m, adult: adultMode, empty: [] };
       if (prio === 'front')
           availJobs[key].user = true;
       if (inQ !== -1)
@@ -1481,10 +1572,13 @@
       var m = card.__ptMovie;
       if (!m || !m.title || !m.year)
           return;
-      var e = availCacheGet(m);
-      if (e) {
-          var preferred = adultMode ? e.sub : e.cz == null ? e.d : e.cz;
-          if (Date.now() - e.t < (preferred && !e.low ? 60 : 1) * AVAIL_REFRESH)
+      var en = knownEnglish(m);
+      var first = checkFor(m, adultMode && en || m.title);
+      if ((!adultMode || en !== undefined) && first && fresh(first)) {
+          if (first.n || en === '')
+              return;
+          var second = en && checkFor(m, adultMode ? m.title : en);
+          if (second && fresh(second))
               return;
       }
       availReady = true;
@@ -1533,32 +1627,100 @@
       runAvailability(key, done);
       pumpAvailability();
   }
-  function runAvailability(key, done) {
-      var job = availJobs[key];
-      var status = 200;
-      scrapeLog('hledání', job.movie.title, job.user ? '(fokus)' : '');
-      setAvailRunning(key, true);
-      fetchSearchResults(job.movie.title)
-          .then(function (items) {
-          if (!items.length && job.cancelled) {
+  function continueSearch(key, job, query, delay) {
+      if (delay === void 0) { delay = 0; }
+      job.query = query;
+      var enqueue = function () {
+          if (availJobs[key] !== job || job.cancelled || availQueue.indexOf(key) !== -1)
+              return;
+          if (job.user)
+              availQueue.unshift(key);
+          else
+              availQueue.push(key);
+          if (delay)
+              pumpAvailability();
+      };
+      if (delay)
+          setTimeout(enqueue, delay);
+      else
+          enqueue();
+  }
+  function finishCheck(key, job, result) {
+      delete availJobs[key];
+      storeCheck(job.movie, result, job.missed);
+      applyAvailabilityToAll(job.movie, result);
+  }
+  function checkResults(key, job, query, items) {
+      if (job.cancelled) {
+          delete availJobs[key];
+          return;
+      }
+      var m = job.movie;
+      var result = summarize(m, items, query);
+      if (result.n)
+          return finishCheck(key, job, result);
+      if (!items.length && !job.rechecking)
+          job.empty.push(query);
+      function complete() {
+          var empty = job.empty.shift();
+          if (empty) {
+              var delay = job.rechecking ? 0 : AVAIL_ZERO_RECHECK;
+              job.rechecking = true;
+              if (empty !== query)
+                  job.missed = query;
+              continueSearch(key, job, empty, delay);
+          }
+          else
+              finishCheck(key, job, result);
+      }
+      if (job.missed || job.rechecking)
+          return complete();
+      return resolveEnglish(m).then(function (en) {
+          if (job.cancelled) {
               delete availJobs[key];
               return;
           }
-          if (!items.length && !job.zeroChecked) {
-              job.zeroChecked = true;
-              scrapeLog('prázdné hledání → ověřím znovu', job.movie.title);
-              setTimeout(function () {
-                  if (availJobs[key] === job && availQueue.indexOf(key) === -1) {
-                      availQueue.push(key);
-                      pumpAvailability();
-                  }
-              }, AVAIL_ZERO_RECHECK);
+          if (!en)
+              return complete();
+          var other = query === en ? m.title : en;
+          job.missed = query;
+          var prior = checkFor(m, other);
+          if ((prior === null || prior === void 0 ? void 0 : prior.n) && fresh(prior)) {
+              return finishCheck(key, job, Object.assign({}, prior, { query: other, other: undefined }));
+          }
+          continueSearch(key, job, other);
+      });
+  }
+  function firstQuery(job) {
+      if (job.query)
+          return Promise.resolve(job.query);
+      var movie = job.movie;
+      var cs = checkFor(movie, movie.title);
+      if (!job.adult && (!cs || cs.n || !fresh(cs)))
+          return Promise.resolve(movie.title);
+      return resolveEnglish(movie).then(function (en) {
+          if (!en)
+              return movie.title;
+          var first = job.adult ? en : movie.title;
+          var prior = checkFor(movie, first);
+          if (!prior || prior.n || !fresh(prior))
+              return first;
+          job.missed = first;
+          return job.adult ? movie.title : en;
+      }, function () { return movie.title; });
+  }
+  function runAvailability(key, done) {
+      var job = availJobs[key];
+      var status = 200;
+      setAvailRunning(key, true);
+      firstQuery(job).then(function (query) {
+          if (job.cancelled) {
+              delete availJobs[key];
               return;
           }
-          delete availJobs[key];
-          var entry = availCacheSet(job.movie, items);
-          if (entry)
-              applyAvailabilityToAll(job.movie, entry);
+          job.query = query;
+          scrapeLog('hledání', query, job.user ? '(fokus)' : '');
+          return fetchSearchResults(query).then(function (items) { return checkResults(key, job, query, items); });
       })
           .catch(function (err) {
           status = err && err.blocked ? 429 : 0;
@@ -2058,9 +2220,9 @@
   }
   function createCard() {
       var card = document.createElement('a');
-      card.innerHTML = '<span class="pt-reco-poster"><img alt=""><span class="pt-reco-fav"></span></span>' +
-          '<span class="pt-reco-title"></span><span class="pt-reco-year"></span>' +
-          '<span class="pt-reco-meta"><span class="pt-reco-quality"></span><span class="pt-reco-rating"></span></span>';
+      card.innerHTML = '<span class="pt-reco-poster"><img alt=""><span class="pt-reco-fav"></span>' +
+          '<span class="pt-reco-meta"><span class="pt-reco-quality"></span><span class="pt-reco-rating"></span></span></span>' +
+          '<span class="pt-reco-title"></span><span class="pt-reco-year"></span>';
       var heart = card.querySelector('.pt-reco-fav');
       heart.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">' +
           '<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09' +
@@ -2086,7 +2248,6 @@
       card.querySelector('.pt-reco-year').textContent = movie.year;
       var rating = card.querySelector('.pt-reco-rating');
       rating.textContent = movie.vote ? '★ ' + movie.vote.toFixed(1) : '';
-      rating.style.display = movie.vote ? '' : 'none';
       register(card);
       markFavoriteCard(card);
       bindAvailability(card);
@@ -2246,8 +2407,14 @@
   function sprig(x, y, color) {
       return "<g transform=\"translate(".concat(x, " ").concat(y, ")\">\n    <path d=\"M0 10V-9M0 4L-6 0M0 0L6 -5M0 -4L-5 -8M0 6L5 2\" fill=\"none\" stroke=\"").concat(color, "\" stroke-width=\"2.4\"/>\n    <circle cy=\"-10\" r=\"1.9\" fill=\"#cf3039\" stroke=\"none\"/>\n  </g>");
   }
-  var snowmanArt = "\n<svg viewBox=\"0 0 242 322\" width=\"40\" height=\"53\" stroke=\"#000\" stroke-width=\"4.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M89 158L50 144L43 127L37 127L41 143L28 140L15 127L10 129L18 140L4 139L5 145L28 148L58 159L89 168Z\n    M160 155L208 135L224 125L231 115L236 118L229 130L219 138L230 146L225 151L210 142L162 165Z\" fill=\"#7a4f2b\"/>\n  <path d=\"M121 186C157 185 183 211 184 249Q186 277 166 296Q144 316 120 316Q97 314 75 295Q52 276 54 249C54 214 82 186 121 186Z\" fill=\"#fff\"/>\n  <path d=\"M158 202Q195 229 175 277Q157 308 120 313Q88 308 69 286Q112 315 151 281Q182 247 158 202\" stroke=\"none\" fill=\"#d5e4ef\"/>\n  <path d=\"M120 116Q162 116 169 152Q174 186 146 204Q120 219 96 203Q72 188 78 152Q84 118 120 116Z\" fill=\"#fff\"/>\n  <path d=\"M152 132Q171 148 165 174Q154 215 111 207L99 201Q137 204 151 173Q159 150 152 132\" fill=\"#d5e4ef\" stroke=\"none\"/>\n  <path d=\"M110 140L116 140L119 145L115 149H110L108 145ZM108 159L114 160L116 165L112 169L106 168L105 164ZM110 181L116 180L118 185L115 189H110L108 185Z\" fill=\"#22252b\" stroke=\"none\"/>\n  <path d=\"M118 59C139 59 153 75 152 96Q151 125 124 131Q102 135 88 117Q76 101 88 79Q98 60 118 59Z\" fill=\"#fff\"/>\n  <path d=\"M145 79Q158 117 122 129Q105 131 93 117Q114 128 134 111Q147 99 145 79\" fill=\"#d5e4ef\" stroke=\"none\"/>\n  <ellipse cx=\"103\" cy=\"84\" rx=\"3.5\" ry=\"8.6\" stroke=\"none\"/><ellipse cx=\"120\" cy=\"84\" rx=\"3.5\" ry=\"8.6\" stroke=\"none\"/>\n  <path fill=\"#f2861c\" d=\"M52 110L103 94L108 95L111 108L105 111L53 113Z\"/>\n  <path d=\"M70 106L104 103L108 107L103 109L59 111Z\" fill=\"#cf6a0f\" stroke=\"none\"/>\n  <path d=\"M83 102L82 106M94 99L93 103\" fill=\"none\" stroke-width=\"1.6\" stroke=\"#7d400b\"/>\n  <g transform=\"rotate(7 119 63)\">\n    <path d=\"M106 32Q100 27 104 21Q102 15 108 14Q110 8 116 10Q120 6 124 11Q130 8 131 15Q138 17 134 24Q137 29 131 33Z\" fill=\"#c2252f\"/>\n    <path d=\"M89 61Q86 26 118 26Q151 25 150 62Z\" fill=\"#1f5b3d\"/>\n    <path d=\"M136 33Q148 40 147 60H137Q141 45 136 33\" fill=\"#17462f\" stroke=\"none\"/>\n    ".concat(sprig(102, 47, '#f3ecd2')).concat(sprig(118, 43, '#e3c56d')).concat(sprig(135, 47, '#e3c56d'), "\n    <path d=\"M87 57Q88 55 92 55L147 56Q154 57 152 65Q152 73 145 72L91 71Q84 70 87 57Z\" fill=\"#d8b45c\"/>\n    <path d=\"M140 58L148 59Q152 65 147 70H139Z\" fill=\"#b99443\" stroke=\"none\"/>\n    <path d=\"M97 60H110V68H97Z\" fill=\"#143a27\" stroke=\"none\"/>\n  </g>\n</svg>");
-  var giftsArt = "\n<svg width=\"60\" height=\"40\" viewBox=\"0 0 60 40\" stroke=\"#000\" stroke-width=\"1.8\" stroke-linejoin=\"round\">\n  <g transform=\"rotate(-4 19 35)\">\n    <path d=\"M5 14H33V37H5Z\" fill=\"#1f854b\"/>\n    <path d=\"M5 19H33V23H5Z\" fill=\"#17643e\" stroke=\"none\"/>\n    <path d=\"M3 12H35V19H3Z\" fill=\"#39b869\"/>\n    <path d=\"M16 12H22V37H16ZM19 12Q4 12 9 5Q14 0 19 12Q23 1 29 5Q33 12 19 12Z\" fill=\"#ffbf23\"/>\n  </g>\n  <g transform=\"rotate(5 42 37)\">\n    <path d=\"M31 22H55V37H31Z\" fill=\"#cb3137\"/>\n    <path d=\"M29 18H57V24H29Z\" fill=\"#ed4752\"/>\n    <path d=\"M40 18H45V37H40ZM42 18Q29 18 34 12Q39 9 42 18Q47 8 51 12Q55 18 42 18Z\" fill=\"#ffdf91\"/>\n  </g>\n</svg>";
+  var snowmanArt = "\n<svg viewBox=\"0 0 242 322\" width=\"54\" height=\"72\" stroke=\"#000\" stroke-width=\"4.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M89 158L50 144L43 127L37 127L41 143L28 140L15 127L10 129L18 140L4 139L5 145L28 148L58 159L89 168Z\n    M160 155L208 135L224 125L231 115L236 118L229 130L219 138L230 146L225 151L210 142L162 165Z\" fill=\"#7a4f2b\"/>\n  <path d=\"M121 186C157 185 183 211 184 249Q186 277 166 296Q144 316 120 316Q97 314 75 295Q52 276 54 249C54 214 82 186 121 186Z\" fill=\"#fff\"/>\n  <path d=\"M158 202Q195 229 175 277Q157 308 120 313Q88 308 69 286Q112 315 151 281Q182 247 158 202\" stroke=\"none\" fill=\"#d5e4ef\"/>\n  <path d=\"M120 116Q162 116 169 152Q174 186 146 204Q120 219 96 203Q72 188 78 152Q84 118 120 116Z\" fill=\"#fff\"/>\n  <path d=\"M152 132Q171 148 165 174Q154 215 111 207L99 201Q137 204 151 173Q159 150 152 132\" fill=\"#d5e4ef\" stroke=\"none\"/>\n  <path d=\"M110 140L116 140L119 145L115 149H110L108 145ZM108 159L114 160L116 165L112 169L106 168L105 164ZM110 181L116 180L118 185L115 189H110L108 185Z\" fill=\"#22252b\" stroke=\"none\"/>\n  <path d=\"M118 59C139 59 153 75 152 96Q151 125 124 131Q102 135 88 117Q76 101 88 79Q98 60 118 59Z\" fill=\"#fff\"/>\n  <path d=\"M145 79Q158 117 122 129Q105 131 93 117Q114 128 134 111Q147 99 145 79\" fill=\"#d5e4ef\" stroke=\"none\"/>\n  <ellipse cx=\"103\" cy=\"84\" rx=\"3.5\" ry=\"8.6\" stroke=\"none\"/><ellipse cx=\"120\" cy=\"84\" rx=\"3.5\" ry=\"8.6\" stroke=\"none\"/>\n  <path fill=\"#f2861c\" d=\"M52 110L103 94L108 95L111 108L105 111L53 113Z\"/>\n  <path d=\"M70 106L104 103L108 107L103 109L59 111Z\" fill=\"#cf6a0f\" stroke=\"none\"/>\n  <path d=\"M83 102L82 106M94 99L93 103\" fill=\"none\" stroke-width=\"1.6\" stroke=\"#7d400b\"/>\n  <g transform=\"rotate(7 119 63)\">\n    <path d=\"M106 32Q100 27 104 21Q102 15 108 14Q110 8 116 10Q120 6 124 11Q130 8 131 15Q138 17 134 24Q137 29 131 33Z\" fill=\"#c2252f\"/>\n    <path d=\"M89 61Q86 26 118 26Q151 25 150 62Z\" fill=\"#1f5b3d\"/>\n    <path d=\"M136 33Q148 40 147 60H137Q141 45 136 33\" fill=\"#17462f\" stroke=\"none\"/>\n    ".concat(sprig(102, 47, '#f3ecd2')).concat(sprig(118, 43, '#e3c56d')).concat(sprig(135, 47, '#e3c56d'), "\n    <path d=\"M87 57Q88 55 92 55L147 56Q154 57 152 65Q152 73 145 72L91 71Q84 70 87 57Z\" fill=\"#d8b45c\"/>\n    <path d=\"M140 58L148 59Q152 65 147 70H139Z\" fill=\"#b99443\" stroke=\"none\"/>\n    <path d=\"M97 60H110V68H97Z\" fill=\"#143a27\" stroke=\"none\"/>\n  </g>\n</svg>");
+  function giftArt(blue) {
+      var box = blue ? '#3d8fe0' : '#e2413a';
+      var ribbon = blue ? '#f4c531' : '#f6e7a1';
+      var width = blue ? 22 : 28;
+      var height = blue ? 30 : 21;
+      return "<svg width=\"".concat(blue ? 14 : 17, "\" height=\"").concat(blue ? 20 : 15, "\" viewBox=\"-16 -8 32 ").concat(height + 10, "\" stroke=\"#000\" stroke-width=\"2.2\" stroke-linejoin=\"round\">\n    <g transform=\"rotate(").concat(blue ? 2 : -2, ")\">\n      <path fill=\"").concat(box, "\" d=\"M").concat(-width / 2, " ").concat(height, "L").concat(1 - width / 2, " 0L").concat(width / 2, " 1L").concat(width / 2 - 0.5, " ").concat(height, "Z\"/>\n      <path fill=\"").concat(ribbon, "\" stroke=\"none\" d=\"M-2.5 1h5v").concat(height - 2, "h-5Z\"/>\n      <path fill=\"").concat(ribbon, "\" d=\"M0 0Q-10 -11 -8.5 -1ZM0 0Q10 -11 8.5 -1Z\"/>\n    </g>\n  </svg>");
+  }
   var decorations = "\n  <path fill=\"none\" stroke-width=\"6\" d=\"M25 173Q76 187 124 163M38 135Q77 145 113 128M53 102Q77 111 103 96\"/>\n  <path fill=\"none\" stroke=\"#f6e7a1\" stroke-width=\"3\" d=\"M25 173Q76 187 124 163M38 135Q77 145 113 128M53 102Q77 111 103 96\"/>\n  <circle cx=\"33\" cy=\"187\" r=\"5\" fill=\"#e2413a\"/>\n  <circle cx=\"70\" cy=\"190\" r=\"5.5\" fill=\"#f4c531\"/>\n  <circle cx=\"120\" cy=\"179\" r=\"5\" fill=\"#3d8fe0\"/>\n  <circle cx=\"50\" cy=\"150\" r=\"5\" fill=\"#e2413a\"/>\n  <circle cx=\"95\" cy=\"150\" r=\"5\" fill=\"#f08a2c\"/>\n  <circle cx=\"67\" cy=\"116\" r=\"5\" fill=\"#e2413a\"/>\n  <circle cx=\"100\" cy=\"113\" r=\"4.5\" fill=\"#f4c531\"/>\n  <circle cx=\"72\" cy=\"82\" r=\"4.5\" fill=\"#3d8fe0\"/>\n  <circle cx=\"85\" cy=\"61\" r=\"4\" fill=\"#e2413a\"/>\n  <path fill=\"#ffd53d\" stroke-width=\"3\" d=\"M76 2Q73 8 71 14Q65 14 59 15Q63 21 67 26Q66 33 66 40Q72 37 78 32Q83 36 89 39Q89 32 88 26Q93 21 97 15Q90 14 84 14Q80 8 76 2Z\"/>\n  <path fill=\"#e9a41c\" stroke=\"none\" d=\"M68 37L78 30L86 34L85 24L94 17L86 26L87 36L78 30.5Z\"/>";
   function treeArt(width, height, decorated) {
       return "<svg viewBox=\"".concat(decorated ? '0 0 150 220' : '0 24 150 196', "\" width=\"").concat(width, "\" height=\"").concat(height, "\" stroke=\"#000\" stroke-width=\"2.7\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n  <path fill=\"#6d4526\" d=\"M66 218L69 180H83L85 218Z\"/>\n  <path fill=\"#2f8a4c\" d=\"M70 128Q40 162 10 188Q20 200 28 199Q36 192 43 190Q53 198 61 197Q70 192 77 190Q87 198 95 197Q103 192 110 191Q120 198 128 197Q137 192 144 186Q110 159 84 128Z\"/>\n  <path fill=\"#236b3b\" stroke=\"none\" d=\"M13 188Q78 164 141 186L128 195L110 189L95 195L77 188L61 195L43 188L28 197Z\"/>\n  <path fill=\"#fff\" d=\"M48 149Q30 165 18 180Q25 184 35 174Q38 169 44 175Q46 161 51 164Q57 165 48 149ZM101 145Q112 154 118 164Q112 170 107 160Q104 165 100 158Q90 164 101 145ZM130 173Q137 177 140 183Q126 188 130 173Z\"/>\n  <path fill=\"#2f8a4c\" d=\"M65 95Q45 127 19 151Q29 159 36 159Q42 154 48 154Q55 163 62 162Q69 155 74 153Q82 159 89 159Q95 154 101 152Q108 162 115 161Q122 155 127 149Q101 124 83 95Z\"/>\n  <path fill=\"#236b3b\" stroke=\"none\" d=\"M22 151Q74 130 124 149L115 159L101 150L89 157L74 151L62 160L48 152L36 157Z\"/>\n  <path fill=\"#fff\" d=\"M47 118Q39 126 36 133Q44 142 47 129Q58 135 47 118ZM98 114Q113 129 122 144Q117 147 111 140Q105 145 102 133Q94 137 93 128Q92 124 98 114Z\"/>\n  <path fill=\"#2f8a4c\" d=\"M66 65Q55 95 34 117Q45 128 52 127Q58 121 64 119Q72 126 78 125Q85 120 90 119Q98 125 105 125Q112 120 117 115Q97 92 88 65Z\"/>\n  <path fill=\"#236b3b\" stroke=\"none\" d=\"M37 117Q75 97 114 115L105 123L90 117L78 123L64 117L52 125Z\"/>\n  <path fill=\"#fff\" d=\"M55 86Q44 100 37 113Q43 118 48 106Q55 113 56 98Q70 101 55 86ZM99 87Q104 94 106 101Q96 105 94 95Z\"/>\n  <path fill=\"#2f8a4c\" d=\"M76 29Q63 62 46 87Q56 97 60 96Q65 91 69 87Q74 97 78 96Q83 91 87 90Q92 97 96 96Q101 91 105 85Q91 59 79 29Z\"/>\n  <path fill=\"#236b3b\" stroke=\"none\" d=\"M49 87Q79 67 102 85L96 94L87 88L78 94L69 85L60 94Z\"/>\n  <path fill=\"#fff\" d=\"M61 59Q56 66 54 73Q71 74 61 59ZM89 48Q97 65 102 80Q95 79 94 70Q88 73 86 60Q77 59 89 48Z\"/>\n  ").concat(decorated ? decorations : '', "\n</svg>");
@@ -2398,8 +2565,9 @@
           var width = Math.round(height * 150 / (decorated ? 220 : 196));
           decor.appendChild(xmasSprite('pt-xmas-sway', treeArt(width, height, decorated), x, width, height, 3, i * 0.7 + 0.1));
       }
-      decor.appendChild(xmasSprite('pt-xmas-gifts', giftsArt, 1218, 60, 40, 2));
-      decor.appendChild(xmasSprite('pt-xmas-snowman', snowmanArt, 1330, 40, 53, 2));
+      decor.appendChild(xmasSprite('pt-xmas-gifts', giftArt(false), 1061, 17, 15, 2));
+      decor.appendChild(xmasSprite('pt-xmas-gifts', giftArt(true), 1123, 14, 20, 2));
+      decor.appendChild(xmasSprite('pt-xmas-snowman', snowmanArt, 1290, 54, 72, 2));
       var actors = document.createElement('div');
       actors.className = 'pt-xmas-actors';
       actors.innerHTML = '<div class="pt-xmas-penguin">' + penguinArt + '</div>' +
@@ -2472,12 +2640,16 @@
 
   var SEARCH_CTX_KEY = 'pt-search-ctx';
   var SEARCH_CTX_TTL = 30 * 60 * 1000;
-  function saveSearchContext(m, query, english) {
+  function saveSearchContext(m, query, english, auto, missed) {
       if (query === void 0) { query = m.title; }
+      if (auto === void 0) { auto = false; }
       try {
           sessionStorage.setItem(SEARCH_CTX_KEY, JSON.stringify({
               query: query,
               english: english,
+              auto: auto,
+              missed: missed,
+              aliases: english && english !== m.orig ? [english] : undefined,
               id: m.id, title: m.title, orig: m.orig, year: m.year, language: m.language, t: Date.now(),
           }));
       }
@@ -2575,6 +2747,7 @@
   function bindRowEvents(strip) {
       var background;
       var dwell;
+      var opening = 0;
       strip.addEventListener('focus', function (event) {
           var card = cardFor(event);
           if (!card)
@@ -2593,6 +2766,7 @@
           }, AVAIL_DWELL_MS);
       }, true);
       strip.addEventListener('blur', function () {
+          opening++;
           clearTimeout(background);
           clearTimeout(dwell);
       }, true);
@@ -2601,12 +2775,25 @@
           if (!card)
               return;
           event.preventDefault();
-          saveRecoPos(card);
-          saveSearchContext(card.__ptMovie);
-          var input = document.querySelector('input.video-search-phrase');
-          if (input)
-              input.value = card.__ptMovie.title;
-          location.href = card.href;
+          var movie = card.__ptMovie;
+          var adult = adultMode;
+          var token = ++opening;
+          var open = function (english) {
+              if (token !== opening || movie !== card.__ptMovie || adult !== adultMode || !document.body.contains(card))
+                  return;
+              var query = searchTarget(movie, english);
+              saveRecoPos(card);
+              saveSearchContext(movie, query, english, true);
+              var input = document.querySelector('input.video-search-phrase');
+              if (input)
+                  input.value = query;
+              location.href = '/hledej/' + encodeURIComponent(query);
+          };
+          var english = knownEnglish(movie);
+          if (adult && english === undefined)
+              resolveEnglish(movie).then(open, function () { return open(); });
+          else
+              open(english);
       });
   }
 
@@ -3047,10 +3234,10 @@
           target = { movie: movie, english: english, toCzech: toCzech };
           mountLanguageSwitch();
       }
-      if (knownEnglish || movie.language === 'en')
-          prepare(knownEnglish || movie.orig);
-      else if (movie.id)
-          englishTitle(movie.id).then(prepare).catch(function () { });
+      if (knownEnglish)
+          prepare(knownEnglish);
+      else
+          resolveEnglish(movie).then(prepare).catch(function () { });
   }
   function mountLanguageSwitch() {
       var _a;
@@ -3081,6 +3268,41 @@
           input.classList.add('pt-language-input');
           (_a = input.parentNode) === null || _a === void 0 ? void 0 : _a.insertBefore(button, input);
       }
+  }
+  function tryAlternateSearch() {
+      var ctx = readSearchContext();
+      if (!(ctx === null || ctx === void 0 ? void 0 : ctx.auto) || !document.getElementById('snippet-videoListing-videoListingWrapper'))
+          return;
+      var first = searchPhrase();
+      saveSearchContext(ctx, first, ctx.english);
+      if (location.search || document.querySelector('.pt-best'))
+          return;
+      function replace(english) {
+          if (!english)
+              return;
+          var query = first === english ? ctx.title : english;
+          if (query === first)
+              return;
+          saveSearchContext(ctx, query, english, false, first);
+          location.replace('/hledej/' + encodeURIComponent(query));
+      }
+      if (ctx.english)
+          return replace(ctx.english);
+      var cancelled = false;
+      var cancel = function () { cancelled = true; };
+      var events = ['keydown', 'click', 'input', 'pagehide'];
+      for (var _i = 0, events_1 = events; _i < events_1.length; _i++) {
+          var event = events_1[_i];
+          window.addEventListener(event, cancel, true);
+      }
+      resolveEnglish(ctx).catch(function () { return ''; }).then(function (en) {
+          for (var _i = 0, events_2 = events; _i < events_2.length; _i++) {
+              var event = events_2[_i];
+              window.removeEventListener(event, cancel, true);
+          }
+          if (!cancelled)
+              replace(en);
+      });
   }
 
   var searchMovie = null;
@@ -3312,7 +3534,7 @@
           if (!best || sc > best.sc)
               best = { el: wrappers[i], sc: sc, fav: fav };
       }
-      updateFromSearch(movie, items);
+      updateFromSearch(movie, items, (ctx === null || ctx === void 0 ? void 0 : ctx.query) || (movie.orig === searchPhrase() ? movie.orig : movie.title), ctx === null || ctx === void 0 ? void 0 : ctx.missed);
       if (!best)
           return true;
       var clone = best.el.cloneNode(true);
@@ -4834,6 +5056,7 @@
       if (type === 'search') {
           injectBestPick();
           handleBlockedSearch();
+          tryAlternateSearch();
       }
       if (document.querySelector('input.video-search-phrase'))
           autofocusOnce(type);
@@ -4859,7 +5082,7 @@
       })();
   }
 
-  var CUSTOM_CSS = "/*\n * Funkční styly aplikace TizenPrehrajTo (režimy stránek, fokus, fullscreen player).\n * Vlastní vizuální úpravy patří do userStyles.css, ne sem.\n *\n * Jednotná paleta ovládacích prvků (CSS proměnné nejsou kvůli starším\n * Tizenům – hodnoty držet synchronní ručně):\n *   pozadí tlačítek  #333\n *   rámeček          2px solid #777\n *   text             #fff\n *   akcent (aktivní) #ffb400, text na akcentu #000\n *   border-radius    8px\n *   fokus/hover      outline 4px solid #ffb400, offset 2px\n */\n\n/* ===== Globální ===== */\n/* všude border-box a rozměry v px (TV renderuje vždy 1920×1080) */\nhtml {\n  box-sizing: border-box;\n}\n\n*,\n*:before,\n*:after {\n  box-sizing: inherit;\n}\n\n/* Načítání a přechody stránek: dokud skript neusadí layout, je vidět\n   jen tmavé pozadí (html.pt-loading + body bez .pt-ready), pak se obsah\n   plynule prolne. Při odchodu ze stránky skript vrátí html.pt-loading\n   a obsah se rychle ztratí do pozadí. Barva = pozadí tmavého webu. */\nhtml.pt-loading {\n  background: #1a1a1a !important;\n}\n\nbody:not(.pt-ready),\nhtml.pt-loading body {\n  opacity: 0 !important;\n}\n\nbody.pt-ready {\n  opacity: 1;\n  transition: opacity 0.25s ease-out;\n}\n\nhtml.pt-loading body.pt-ready {\n  transition-duration: 0.15s;\n}\n\n/* srdíčko „přidat do oblíbených“ – skript ho přesouvá z thumbnailu do\n   řádku štítků pod ním (úplně vpravo); background/radius kopíruje ze\n   štítku s délkou videa */\nbody.pt-search .video__header .video-favorite,\nbody.pt-favorites .video__header .video-favorite {\n  position: static !important;\n  margin: 5px 0 0 8px !important;\n  justify-content: center;\n}\n\nbody.pt-search .video__header .video-favorite a,\nbody.pt-favorites .video__header .video-favorite a,\nbody.pt-search .video__header .video-favorite button,\nbody.pt-favorites .video__header .video-favorite button {\n  background: transparent !important;\n  border: 0 !important;\n  margin: 0 !important;\n  padding: 0 !important;\n  color: inherit !important;\n  font-size: inherit !important;\n  line-height: 1;\n  display: inline-flex;\n  align-items: center;\n}\n\n/* všechny štítky pod thumbnailem (délka, lajky, velikost i srdíčko)\n   mají stejnou výšku */\nbody.pt-search .video__header .video__tag,\nbody.pt-favorites .video__header .video__tag,\nbody.pt-search .video__header .video-favorite,\nbody.pt-favorites .video__header .video-favorite {\n  height: 36px;\n  box-sizing: border-box;\n  display: inline-flex !important;\n  align-items: center;\n}\n\n/* štítky uvnitř skupiny vpravo nesmí dědit horní odsazení řádku */\nbody.pt-search .video__header .video__tag--others .video__tag,\nbody.pt-favorites .video__header .video__tag--others .video__tag {\n  margin-top: 0 !important;\n}\n\n/* srdíčko „přidat do oblíbených“ – fokus šipkou dolů z videa */\nbody.pt-search .video-favorite:focus,\nbody.pt-favorites .video-favorite:focus,\nbody.pt-search .video-favorite :focus,\nbody.pt-favorites .video-favorite :focus {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 2px;\n  border-radius: 4px;\n}\n\n/* dialog výběru seznamů po kliknutí na srdíčko vyřizuje skript sám\n   (odklikne checkbox) – nemá ani probliknout; visibility (ne display)\n   kvůli zachování layoutu pro detekci checkboxů */\nbody.pt-fav-auto .reveal-overlay,\nbody.pt-fav-auto .reveal,\nbody.pt-fav-auto .dialog,\nbody.pt-fav-auto .modal,\nbody.pt-fav-auto [class*=\"popup\"],\nbody.pt-fav-auto [class*=\"tooltip\"] {\n  visibility: hidden !important;\n}\n\n/* jednou obsloužený dialog/popover zůstává neviditelný napořád –\n   visibility (ne display), aby mu zůstal layout pro příští detekci */\n.pt-fav-dialog {\n  visibility: hidden !important;\n}\n\n/* OSD hláška (přepínání zvuku/titulků) */\n#pt-osd {\n  position: fixed;\n  left: 50%;\n  bottom: 86px;\n  transform: translateX(-50%);\n  z-index: 9500;\n  background: rgba(0, 0, 0, 0.75);\n  color: #fff;\n  font-size: 22px;\n  padding: 10px 22px;\n  border-radius: 8px;\n  opacity: 0;\n  pointer-events: none;\n  transition: opacity 0.2s;\n}\n\n#pt-osd.pt-osd--visible {\n  opacity: 1;\n}\n\n/* vlastní našeptávač (#pt-suggest) – kopie nabídky webu s reálně\n   fokusovatelnými položkami; fokus musí z inputu odejít, jinak OK\n   na TV jen znovu otevře klávesnici */\n#pt-suggest {\n  position: fixed;\n  z-index: 9600;\n  background: #333;\n  border: 2px solid #777;\n  border-radius: 8px;\n  max-height: 648px;\n  overflow: auto;\n  padding: 5px 0;\n}\n\n/* nativní dropdown webu je po dobu otevřeného overlaye schovaný,\n   aby pod ním neprosvítal (třídu přidává/odebírá skript) */\n.pt-native-suggest-hidden {\n  visibility: hidden !important;\n}\n\n.pt-suggest-item {\n  display: block;\n  padding: 8px 16px;\n  color: #fff;\n  font-size: 20px;\n  text-decoration: none;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.pt-suggest-item:focus {\n  outline: none;\n  background: #ffb400;\n  color: #000;\n}\n\n#feedback,\n.popup,\n.nav--mobile,\n.button--menu,\nfooter.footer {\n  display: none !important;\n}\n\n/* jednotný fokus/hover pro všechny ovládací prvky */\ninput.video-search-phrase:focus,\n.header__links a:focus,\n.button--filters:focus,\n.button--filters:hover,\n.filters-group__item:focus,\n.dialog a:focus,\n.dialog button:focus,\n.dialog input:focus,\n.pagination a:focus,\n.pagination a:hover,\na.pt-switch:focus,\na.pt-switch:hover,\n.pt-reco-return:focus,\n.pt-reco-return:hover,\n.pt-filter:focus,\n.pt-filter:hover {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 2px;\n}\n\na.video--link:focus {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 2px;\n  border-radius: 8px;\n}\n\n/* ===== Domovská stránka – stejná hlavička jako na oblíbených ===== */\nbody.pt-home .logo,\nbody.pt-home .nav,\nbody.pt-home .top-bar-left,\nbody.pt-home main .section,\nbody.pt-home #switch-theme-form,\nbody.pt-home .header a[href=\"#registration\"],\nbody.pt-home .header a[href=\"/profil/nahrat-soubor\"] {\n  display: none !important;\n}\n\nbody.pt-home .grid-container {\n  max-width: none !important;\n  width: 100% !important;\n  padding-left: 24px !important;\n  padding-right: 24px !important;\n}\n\nbody.pt-home .top-bar {\n  background: transparent !important;\n}\n\nbody.pt-home .top-bar-right,\nbody.pt-home .suggest-wrapper,\nbody.pt-home .suggest,\nbody.pt-home .form-search,\nbody.pt-home .form__group--search {\n  width: 100% !important;\n  max-width: none !important;\n  float: none !important;\n}\n\nbody.pt-home input.video-search-phrase {\n  width: 100% !important;\n}\n\nbody.pt-home .header__section {\n  display: block !important;\n}\n\nbody.pt-home .header__links {\n  justify-content: flex-end;\n  background: transparent !important;\n}\n\n/* ===== Výsledky vyhledávání – vyhledávání + filtry + videa ===== */\nbody.pt-search .logo,\nbody.pt-search .nav,\nbody.pt-search #switch-theme-form,\nbody.pt-search .header__section.show-for-large,\nbody.pt-search main > .grid-x:not(:last-child) h1 {\n  display: none !important;\n}\n\n/* obsah přes celou šířku obrazovky (web omezuje .page na 1184 px) */\nbody.pt-search .page,\nbody.pt-favorites .page {\n  max-width: none !important;\n  width: 100% !important;\n  margin: 0 !important;\n}\n\nbody.pt-search .grid-container {\n  max-width: none !important;\n  width: 100% !important;\n  padding-left: 24px !important;\n  padding-right: 24px !important;\n}\n\n/* vyhledávání přes celou šířku (logo je schované) */\nbody.pt-search .top-bar-left {\n  display: none !important;\n}\n\nbody.pt-search .top-bar-right,\nbody.pt-search .suggest-wrapper,\nbody.pt-search .suggest,\nbody.pt-search .form-search,\nbody.pt-search .form__group--search {\n  width: 100% !important;\n  max-width: none !important;\n  float: none !important;\n}\n\nbody.pt-search input.video-search-phrase {\n  width: 100% !important;\n}\n\n/* tlačítko filtrů ve výsledcích – stejné žluté zvýraznění jako\n   aktivní přepínač/filtr na oblíbených */\nbody.pt-search .button--filters {\n  background: #ffb400 !important;\n  border: 2px solid #ffb400 !important;\n  border-radius: 8px;\n  color: #000 !important;\n  /* proporce jako přepínače na oblíbených (.pt-switch) */\n  font-size: 18px !important;\n  line-height: 1.2 !important;\n  padding: 6px 20px !important;\n  margin: 0 !important;\n  height: auto !important;\n  min-height: 0 !important;\n}\n\n/* ikonka filtru pryč – stačí text, jako u ostatních tlačítek */\nbody.pt-search .button--filters img,\nbody.pt-search .button--filters svg,\nbody.pt-search .button--filters .icon {\n  display: none !important;\n}\n\nbody.pt-search .button--filters:focus {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 3px;\n}\n\n/* Přepínač režimu vedle vyhledávání. V jednoduché hlavičce je přímo za polem. */\n.header .pt-profile-bar {\n  position: relative;\n  box-sizing: border-box;\n  padding-right: 166px !important;\n  min-height: 50px;\n}\n\nbody .header input.video-search-phrase.pt-profile-input {\n  width: calc(100% - 166px) !important;\n  display: inline-block;\n  vertical-align: middle;\n}\n\n#pt-profile-switch {\n  display: inline-flex;\n  position: relative;\n  z-index: 101;\n  box-sizing: border-box;\n  vertical-align: middle;\n  align-items: center;\n  justify-content: space-around;\n  margin: 0 0 0 16px;\n  padding: 3px;\n  width: 150px;\n  height: 50px;\n  background: #2e2e2e;\n  border: 2px solid #838383;\n  border-radius: 25px;\n  cursor: pointer;\n}\n\n.pt-profile-bar > #pt-profile-switch {\n  position: absolute;\n  right: 0;\n  top: 50%;\n  margin: -25px 0 0;\n}\n\n#pt-profile-switch:before {\n  content: \"\";\n  position: absolute;\n  left: 3px;\n  top: 3px;\n  width: 70px;\n  height: 40px;\n  background: #ffba00;\n  border-radius: 20px;\n  transition: transform .16s ease;\n}\n\n#pt-profile-switch[aria-checked=\"true\"]:before {\n  transform: translateX(100%);\n}\n\n#pt-profile-switch svg {\n  position: relative;\n  width: 35px;\n  height: 35px;\n  color: white;\n}\n\n#pt-profile-switch[aria-checked=\"false\"] svg:first-child,\n#pt-profile-switch[aria-checked=\"true\"] svg:last-child {\n  color: #101010;\n}\n\n#pt-profile-switch:hover,\n#pt-profile-switch:focus {\n  outline: none !important;\n  border-color: #fff;\n  box-shadow: 0 0 0 3px #fff;\n}\n\n.header .pt-language-bar {\n  padding-left: 112px !important;\n}\n\nbody .header input.video-search-phrase.pt-profile-input.pt-language-input {\n  width: calc(100% - 278px) !important;\n}\n\n#pt-language-switch {\n  display: inline-flex;\n  position: relative;\n  z-index: 101;\n  box-sizing: border-box;\n  vertical-align: middle;\n  align-items: center;\n  justify-content: center;\n  width: 96px;\n  height: 50px;\n  margin: 0 16px 0 0;\n  padding: 0;\n  border: 2px solid #838383;\n  border-radius: 25px;\n  background: #2e2e2e;\n  color: #fff;\n  font-size: 19px;\n  font-weight: bold;\n  cursor: pointer;\n}\n\n.pt-language-bar > #pt-language-switch {\n  position: absolute;\n  left: 0;\n  top: 50%;\n  margin: -25px 0 0;\n}\n\n#pt-language-switch svg {\n  margin-right: 8px;\n}\n\n#pt-language-switch:hover,\n#pt-language-switch:focus {\n  background: #ffb400;\n  border-color: #ffb400;\n  color: #121212;\n  outline: none;\n}\n\n/* ===== Oblíbená videa (výchozí stránka) – search + premium + videa ===== */\nbody.pt-favorites .logo,\nbody.pt-favorites .nav,\nbody.pt-favorites .top-bar-left,\nbody.pt-favorites #switch-theme-form,\nbody.pt-favorites .section__header,\nbody.pt-favorites .breadcrumbs {\n  display: none !important;\n}\n\nbody.pt-favorites .grid-container {\n  max-width: none !important;\n  width: 100% !important;\n  padding-left: 24px !important;\n  padding-right: 24px !important;\n}\n\nbody.pt-favorites .top-bar-right,\nbody.pt-favorites .suggest-wrapper,\nbody.pt-favorites .suggest,\nbody.pt-favorites .form-search,\nbody.pt-favorites .form__group--search {\n  width: 100% !important;\n  max-width: none !important;\n  float: none !important;\n}\n\nbody.pt-favorites input.video-search-phrase {\n  width: 100% !important;\n}\n\n/* premium info v liště – stejný šedý box jako ostatní prvky,\n   pravou hranou zarovnaný na search (dorovnává skript) */\nbody.pt-favorites .header__links {\n  justify-content: flex-end;\n}\n\nbody.pt-favorites .header__links li a,\nbody.pt-favorites .header__links li button,\nbody.pt-home .header__links li a,\nbody.pt-home .header__links li button {\n  display: inline-flex;\n  align-items: center;\n  padding: 6px 20px;\n  background: #333;\n  color: #fff !important;\n  border: 2px solid #777;\n  border-radius: 8px;\n  text-decoration: none;\n}\n\n/* přepínač Oblíbená videa / Právě sledovaná pod vyhledáváním\n   (stejná mezera nad i pod – dole přičti 8px margin karty videa,\n   obsah stránky nemá vlastní horní odsazení) */\nbody.pt-favorites .pt-switch-row {\n  position: relative;\n  display: flex;\n  justify-content: center;\n  margin: 16px 0 24px;\n}\n\n/* mezera mezi přepínači (flex gap staré Tizen Chromium neumí) */\nbody.pt-favorites .pt-switch-row > .pt-switch {\n  margin: 0 8px;\n}\n\n/* v doporučeních odsazení dělá #pt-reco + nadpis řady */\nbody.pt-reco .pt-switch-row {\n  margin-bottom: 8px;\n}\n\n/* filtry doby (\"24 hodin\", \"7 dní\", \"14 dní\") přesunuté z právě\n   sledovaných – vpravo na úrovni přepínače, vzhled jako tlačítka */\nbody.pt-favorites .pt-filter-group {\n  position: absolute;\n  right: 24px;\n  top: 50%;\n  transform: translateY(-50%);\n  display: flex;\n  align-items: center;\n}\n\nbody.pt-favorites .pt-filter-group .pt-filter + .pt-filter {\n  margin-left: 12px;\n}\n\nbody.pt-favorites .pt-filter-group .pt-filter {\n  display: inline-flex;\n  align-items: center;\n  font-size: 18px;\n  line-height: 1.2;\n  padding: 6px 20px;\n  background: #333;\n  color: #fff !important;\n  border: 2px solid #777;\n  border-radius: 8px;\n  text-decoration: none;\n  cursor: pointer;\n}\n\n/* aktivní filtr – značí ho skript podle třídy od webu nebo shody URL */\nbody.pt-favorites .pt-filter-group .pt-filter--active {\n  background: #ffb400;\n  border-color: #ffb400;\n  color: #000 !important;\n}\n\nbody.pt-favorites main,\nbody.pt-favorites main .section {\n  padding-top: 0 !important;\n  margin-top: 0 !important;\n}\n\n/* paginace – šedá tlačítka, okraje zarovnává skript na hrany mřížky */\nbody.pt-favorites .pagination a,\nbody.pt-search .pagination a {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  padding: 6px 16px;\n  background: #333;\n  color: #fff !important;\n  border: 2px solid #777;\n  border-radius: 8px;\n  text-decoration: none;\n}\n\n/* aktuální stránka v paginaci – žlutá jako ostatní aktivní prvky */\nbody.pt-favorites .pagination a.pagination-active,\nbody.pt-search .pagination a.pagination-active {\n  background: #ffb400;\n  border-color: #ffb400;\n  color: #000 !important;\n}\n\nbody.pt-favorites .pt-switch {\n  font-size: 18px;\n  padding: 6px 20px;\n  background: #333;\n  color: #fff;\n  border: 2px solid #777;\n  border-radius: 8px;\n}\n\n/* aktivní stránka – zvýrazněná, nejde fokusovat (je to span) */\nbody.pt-favorites .pt-switch--active {\n  background: #ffb400;\n  border-color: #ffb400;\n  color: #000;\n}\n\n/* ===== Mřížka videí (oblíbená i vyhledávání): 5 karet vedle sebe,\n   zarovnané doleva; .pt-fav-grid přidává na oblíbených skript ===== */\nbody.pt-favorites .pt-fav-grid,\nbody.pt-search .video-listing {\n  display: flex !important;\n  flex-wrap: wrap;\n  justify-content: flex-start;\n  width: auto !important;\n  max-width: none !important;\n  margin: 0 8px !important;\n}\n\n/* ve hledání je .grid-container flex řádek – .video-listing by se\n   smrskl na obsah a při pár výsledcích by karty (20 % šířky) byly menší;\n   takhle má vždy celou šířku */\nbody.pt-search .video-listing {\n  -webkit-box-flex: 1;\n  flex: 1 1 100%;\n  min-width: 0;\n}\n\n/* obal karty = 1/5 řádku, mezery tvoří jeho padding (16 px mezi kartami);\n   vnitřní kontejner webu má vlastní margin 12 px – ten pryč, jinak karta\n   přetéká obal */\nbody.pt-favorites .pt-fav-grid > *,\nbody.pt-search .video-listing > .video-wrapper {\n  flex: 0 0 auto;\n  width: 20% !important;\n  max-width: none !important;\n  margin: 0 0 16px !important;\n  padding: 0 8px !important;\n}\n\nbody.pt-favorites .video__picture--container,\nbody.pt-search .video__picture--container {\n  margin: 0 !important;\n}\n\nbody.pt-favorites .video-wrapper .video,\nbody.pt-search .video-wrapper .video,\nbody.pt-favorites .video__picture--container,\nbody.pt-search .video__picture--container,\nbody.pt-favorites .video__title,\nbody.pt-search .video__title {\n  width: 100% !important;\n  max-width: 100% !important;\n}\n\n/* karta: do thumbnailu nic nezasahuje – pod ním délka vlevo,\n   HD/lajky/velikost vpravo, pak teprve název */\nbody.pt-favorites .video__header,\nbody.pt-search .video__header {\n  display: flex !important;\n  flex-wrap: wrap;\n  align-items: center;\n}\n\nbody.pt-favorites .video__header .video__picture,\nbody.pt-search .video__header .video__picture {\n  width: 100% !important;\n}\n\nbody.pt-favorites .video__header img.thumb,\nbody.pt-search .video__header img.thumb {\n  width: 100% !important;\n  height: auto !important;\n}\n\nbody.pt-favorites .video__header .video__tag,\nbody.pt-search .video__header .video__tag,\nbody.pt-favorites .video__header .video__tag--others,\nbody.pt-search .video__header .video__tag--others {\n  position: static !important;\n  margin: 5px 0 0 !important;\n}\n\nbody.pt-favorites .video__header .video__tag--time,\nbody.pt-search .video__header .video__tag--time {\n  margin-right: auto !important;\n}\n\nbody.pt-favorites .video__header .video__tag--others,\nbody.pt-search .video__header .video__tag--others {\n  display: flex !important;\n  align-items: center;\n}\n\nbody.pt-favorites .video__header .video__tag--size,\nbody.pt-search .video__header .video__tag--size {\n  margin-left: 8px !important;\n}\n\n/* ikonka kvality (HD) je zbytečná (selektor s .video__header musí\n   přebít display:inline-flex štítků výše) */\nbody.pt-favorites .video__tag--format,\nbody.pt-search .video__tag--format,\nbody.pt-favorites .video__header .video__tag--format,\nbody.pt-search .video__header .video__tag--format {\n  display: none !important;\n}\n\n/* ikona play překrývala thumbnail */\nbody.pt-favorites .video__play,\nbody.pt-search .video__play {\n  display: none !important;\n}\n\n/* ===== Video stránka – fullscreen player + titulek + hodnocení ===== */\nbody.pt-video {\n  overflow: hidden !important;\n}\n\nbody.pt-video #video-player-row {\n  position: fixed;\n  inset: 0;\n  margin: 0 !important;\n  z-index: 9000;\n  background: #000;\n}\n\nbody.pt-video #video-player-row .cell,\nbody.pt-video .video--detail,\nbody.pt-video #video-wrap {\n  width: 100vw !important;\n  height: 100vh !important;\n  max-width: none !important;\n  margin: 0 !important;\n  padding: 0 !important;\n}\n\nbody.pt-video #content_video {\n  width: 100vw !important;\n  height: 100vh !important;\n  padding-top: 0 !important;\n}\n\nbody.pt-video #content_video video {\n  object-fit: contain;\n  width: 100%;\n  height: 100%;\n}\n\n/* Ovládací lišta video.js: při přehrávání schovaná (zbytečně se\n   překresluje), ukáže se při pauze a krátce při přetáčení šipkami */\nbody.pt-video .vjs-control-bar,\nbody.pt-video .vjs-big-play-button {\n  display: none !important;\n}\n\nbody.pt-video.pt-paused .vjs-control-bar,\nbody.pt-video.pt-seeking .vjs-control-bar {\n  display: flex !important;\n  opacity: 1 !important;\n  visibility: visible !important;\n  font-size: 13px;\n}\n\n/* vrstva s titulky (video.js) musí zůstat viditelná i se schovanou\n   ovládací lištou */\nbody.pt-video .vjs-text-track-display {\n  display: block !important;\n  visibility: visible !important;\n  opacity: 1 !important;\n  z-index: 9002;\n}\n\n/* vlastní titulky modu (TV nevykreslí stopy webu) – nad videem, při\n   pauze výš, ať je nepřekryje ovládací lišta */\n#pt-subs {\n  display: none;\n  position: fixed;\n  left: 0;\n  right: 0;\n  bottom: 56px;\n  z-index: 9003;\n  text-align: center;\n  pointer-events: none;\n}\n\nbody.pt-video #pt-subs.pt-subs--on {\n  display: block;\n}\n\nbody.pt-video.pt-paused #pt-subs,\nbody.pt-video.pt-seeking #pt-subs {\n  bottom: 120px;\n}\n\n/* jako na streamovacích službách: bez výrazného boxu, bílé písmo\n   s tmavým obrysem (víc stínů = obrys; -webkit-text-stroke kreslí na TV\n   hrubě) a jemné podložení kvůli čitelnosti na světlé scéně */\n.pt-subs-text {\n  display: inline-block;\n  max-width: 76%;\n  padding: 2px 14px;\n  font-size: 36px;\n  line-height: 1.28;\n  font-weight: 600;\n  letter-spacing: 0.2px;\n  color: #fff;\n  white-space: pre-line;\n  background: rgba(0, 0, 0, 0.28);\n  border-radius: 6px;\n  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,\n    0 2px 6px rgba(0, 0, 0, 0.9);\n}\n\n/* Titulek a hodnocení jako overlay – viditelné jen při pauze */\nbody.pt-video h1.title {\n  position: fixed;\n  top: 22px;\n  left: 38px;\n  max-width: 1344px;\n  z-index: 9001;\n  color: #fff !important;\n  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);\n  transition: opacity 0.3s;\n  margin: 0;\n}\n\nbody.pt-video h1.title span {\n  color: #fff !important;\n}\n\nbody.pt-video .rate {\n  position: fixed;\n  top: 22px;\n  right: 38px;\n  z-index: 9001;\n  color: #fff !important;\n  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);\n  transition: opacity 0.3s;\n  background: rgba(0, 0, 0, 0.5);\n  padding: 6px 12px;\n  border-radius: 6px;\n}\n\nbody.pt-video .rate span {\n  color: #fff !important;\n}\n\nbody.pt-video:not(.pt-paused) h1.title,\nbody.pt-video:not(.pt-paused) .rate {\n  opacity: 0;\n  pointer-events: none;\n}\n\n/* ------------------------------------------------------------------ */\n/* Doporučení (TMDB)                                                   */\n/* ------------------------------------------------------------------ */\n#pt-reco {\n  display: none;\n}\n\nbody.pt-reco #pt-reco {\n  display: block;\n  padding: 8px 0 0 40px;\n}\n\n/* backdrop fokusovaného filmu musí prosvítat skrz obal stránky\n   i hlavičku (vyhledávání + navigaci) až k hornímu okraji */\nbody.pt-reco .content,\nbody.pt-reco .header {\n  background: transparent !important;\n}\n\n#pt-reco-backdrop {\n  position: fixed;\n  top: 0;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  z-index: -1;\n  opacity: 0;\n  transition: opacity 0.4s;\n  pointer-events: none;\n}\n\nbody.pt-reco #pt-reco-backdrop.pt-visible {\n  opacity: 0.3;\n}\n\n/* fade na pravém okraji – jeden fixní element přes celou výšku okna\n   nad vším (řady, mezery, backdrop), postery „mizí\" do pozadí; dřív byl\n   po řadách a v mezerách mezi nimi zůstávaly „díry\" */\n#pt-reco-fade {\n  display: none;\n  position: fixed;\n  top: 0;\n  right: 0;\n  bottom: 0;\n  width: 160px;\n  z-index: 100;\n  background: linear-gradient(to right, rgba(26, 26, 26, 0), #1a1a1a);\n  pointer-events: none;\n}\n\nbody.pt-reco #pt-reco-fade {\n  display: block;\n}\n\n/* jednotlivé obrázky se prolínají jako vrstvy uvnitř kontejneru */\n.pt-reco-layer {\n  position: absolute;\n  top: 0;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  background-size: cover;\n  background-position: center;\n  opacity: 0;\n  transition: opacity 0.3s;\n}\n\n.pt-reco-layer--on {\n  opacity: 1;\n}\n\nbody.pt-reco .pt-fav-grid,\nbody.pt-reco .pagination,\nbody.pt-reco .pt-filter-group {\n  display: none !important;\n}\n\n#pt-reco-gate {\n  margin: 130px auto 0;\n  text-align: center;\n}\n\n#pt-reco-gate p {\n  color: #fff;\n  font-size: 20px;\n  margin: 0 0 16px;\n}\n\n#pt-reco-gate input {\n  display: block;\n  width: 420px;\n  max-width: 90%;\n  margin: 0 auto 16px;\n  padding: 10px 16px;\n  font-size: 18px;\n  color: #fff;\n  background: #333;\n  border: 2px solid #777;\n  border-radius: 8px;\n}\n\n#pt-reco-gate button {\n  padding: 8px 26px;\n  font-size: 18px;\n  color: #fff;\n  background: #333;\n  border: 2px solid #777;\n  border-radius: 8px;\n  cursor: pointer;\n}\n\n.pt-reco-err {\n  color: #ff6b6b;\n  min-height: 22px;\n  margin: 12px 0 0;\n}\n\n.pt-reco-group--hidden {\n  display: none;\n}\n\n/* zvýrazněná řada – červený box přes celou sekci; vpravo navazuje\n   na fade gradient, proto je zakulacený jen vlevo */\n.pt-reco-row--boxed {\n  background: rgba(190, 30, 30, 0.5);\n  border-radius: 8px 0 0 8px;\n  padding: 4px 12px 10px;\n  margin-left: -12px;\n}\n\n/* žlutý blok (2. skupina) – stejná opacita jako červený, text tmavý;\n   fokusovaná karta má tmavé pozadí, tam zůstává červený nadpis a šedý rok */\n.pt-reco-row--yellow {\n  background: rgba(255, 180, 0, 0.5);\n}\n\n.pt-reco-row--yellow .pt-reco-row-title,\n.pt-reco-row--yellow .pt-reco-title {\n  color: #1a1a1a;\n}\n\n.pt-reco-row--yellow .pt-reco-year {\n  color: #3a3a3a;\n}\n\n.pt-reco-row--yellow a.pt-reco-card:focus .pt-reco-year,\n.pt-reco-row--yellow a.pt-reco-card:hover .pt-reco-year {\n  color: #9a9a9a;\n}\n\n/* šedý blok (přes restyle sezónní řady) – jako #pt-history */\n.pt-reco-row--gray {\n  background: rgba(34, 34, 34, 0.72);\n}\n\n/* tematický (sezónní) pás – pozadí, malůvky i sníh přes celou šířku\n   stránky až k levému kraji, bez zaoblení; dole místo na scénu\n   (XMAS_H v christmas.ts). Pozadí nese .pt-reco-bleed, který JS\n   natáhne doleva (setupThemeRow); obsah řady je nad ním. */\n.pt-reco-row--theme {\n  padding: 4px 12px 100px;\n  margin-left: -12px;\n}\n\n.pt-reco-row--theme .pt-reco-row-title,\n.pt-reco-row--theme .pt-reco-strip {\n  position: relative;\n  z-index: 1;\n}\n\n.pt-reco-bleed {\n  position: absolute;\n  top: 0;\n  right: 0;\n  bottom: 0;\n  left: -12px;\n  overflow: hidden;\n  pointer-events: none;\n  z-index: 0;\n}\n\n/* Vánoce: červený pás (stejná červená jako box novinek) */\n.pt-reco-row--xmas .pt-reco-bleed {\n  background: rgba(190, 30, 30, 0.5);\n}\n\n/* scéna pod postery */\n.pt-reco-decor {\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  height: 104px;\n}\n\n.pt-reco-decor svg {\n  display: block;\n}\n\n.pt-xmas-sprite {\n  position: absolute;\n}\n\n/* stromečky se pohupují (otáčení kolem paty); sněhulák stojí */\n.pt-xmas-sway {\n  transform-origin: 50% 100%;\n  animation: pt-xmas-sway 3.6s ease-in-out infinite alternate;\n}\n\n@keyframes pt-xmas-sway {\n  from { transform: rotate(-4deg); }\n  to { transform: rotate(4deg); }\n}\n\n/* Dráhy na svahu generuje christmas.ts. Saně a míček se pohybují\n   samostatně, aby mohl míček seskočit a vytáhnout saně nahoru. */\n.pt-xmas-actors div {\n  position: absolute;\n  left: 0;\n  top: 0;\n}\n\n.pt-xmas-actors .pt-xmas-sled {\n  left: -26px;\n  top: -16px;\n  transform-origin: 26px 16px;\n  animation: pt-xmas-sled 18s linear infinite;\n}\n\n.pt-xmas-actors .pt-xmas-rope {\n  width: 25px;\n  height: 2px;\n  left: -21px;\n  top: 4px;\n  background: #28170e;\n  transform-origin: 100% 50%;\n  animation: pt-xmas-rope 18s linear infinite;\n}\n\n.pt-xmas-actors .pt-xmas-ball {\n  left: -16px;\n  top: -16px;\n  animation: pt-xmas-ball 18s linear infinite;\n}\n\n.pt-xmas-bounce {\n  width: 32px;\n  height: 32px;\n  transform-origin: 50% 100%;\n  animation: pt-xmas-bounce 18s linear infinite;\n}\n\n@keyframes pt-xmas-bounce {\n  0%, 21%, 22%, 25.8%, 27.5%, 82%, 83%, 86.8%, 88.5%, 100% { transform: scale(1); }\n  21.6%, 82.6% { transform: scale(1.05, 0.94); }\n  26.2%, 87.2% { transform: scale(1.11, 0.87); }\n  26.9%, 87.9% { transform: scale(0.98, 1.03); }\n}\n\n.pt-xmas-roll {\n  width: 32px;\n  height: 32px;\n  animation: pt-xmas-roll 18s linear infinite;\n}\n\n.pt-xmas-actors .pt-xmas-gaze {\n  left: 10px;\n  top: 9px;\n  animation: pt-xmas-gaze 18s ease-in-out infinite;\n}\n\n@keyframes pt-xmas-gaze {\n  0%, 16%, 89%, 100% { transform: translateX(0); }\n  3%, 13% { transform: translate(4px, 1px); }\n  20%, 81% { transform: translate(-4px, -1px); }\n  83%, 86% { transform: translate(4px, -1px); }\n}\n\n.pt-xmas-ball-eyes {\n  animation: pt-xmas-blink 3.7s steps(1) infinite;\n}\n\n@keyframes pt-xmas-blink {\n  0% { transform: scaleY(1); }\n  96.76% { transform: scaleY(0.15); }\n}\n\n.pt-xmas-actors .pt-xmas-penguin {\n  left: -21px;\n  top: -37px;\n  animation: pt-xmas-penguin 12.6s linear infinite;\n}\n\n/* Ballness WADDLE – kolébání o 0,1 rad, dva drobné poskoky za periodu. */\n.pt-xmas-waddle {\n  width: 42px;\n  height: 37px;\n  transform-origin: 50% 100%;\n  animation: pt-xmas-waddle 1.164s ease-in-out infinite;\n}\n\n@keyframes pt-xmas-waddle {\n  0%, 50%, 100% { transform: translateY(0) rotate(0deg); }\n  25% { transform: translateY(-1.8px) rotate(5.73deg); }\n  75% { transform: translateY(-1.8px) rotate(-5.73deg); }\n}\n\n.pt-xmas-turn {\n  width: 42px;\n  animation: pt-xmas-turn 12.6s steps(1) infinite;\n}\n\n@keyframes pt-xmas-turn {\n  0% { transform: scaleX(-1); }\n  50%, 100% { transform: scaleX(1); }\n}\n\n.pt-xmas-actors .pt-xmas-penguin-eyes {\n  left: 12.7px;\n  top: 8.7px;\n  animation: pt-xmas-penguin-blink 4.1s steps(1) infinite;\n}\n\n@keyframes pt-xmas-penguin-blink {\n  0% { transform: scaleY(1); }\n  97.07% { transform: scaleY(0.196); }\n}\n\n/* padající sníh přes celý pás (vločky a jejich @keyframes generuje\n   buildRecoSnow), běží trvale; při vzniku se rozsvítí přes opacity */\n.pt-snow {\n  position: absolute;\n  top: 0;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  overflow: hidden;\n  pointer-events: none;\n  z-index: 3;\n  opacity: 0;\n  transition: opacity 0.6s;\n}\n\n.pt-snow--on {\n  opacity: 1;\n}\n\n.pt-snow i {\n  position: absolute;\n  top: 0;\n  left: 0;\n  width: 10px;\n  height: 10px;\n  background: #fff;\n  border-radius: 50%;\n}\n\n.pt-reco-row {\n  position: relative;\n  margin: 0 0 22px;\n}\n\n.pt-reco-row-title {\n  color: #fff;\n  font-size: 22px;\n  margin: 12px 0 8px;\n}\n\n.pt-reco-strip {\n  display: flex;\n  overflow: hidden;\n  padding: 8px 4px;\n}\n\na.pt-reco-card {\n  position: relative;\n  flex: none;\n  width: 220px;\n  margin-right: 12px;\n  color: #fff;\n  text-decoration: none;\n  border-radius: 8px;\n}\n\n/* kvalita a hodnocení v rohu posteru – jen u vybrané karty */\n.pt-reco-meta {\n  display: none;\n  position: absolute;\n  top: 6px;\n  right: 6px;\n  z-index: 3;\n}\n\n.pt-reco-quality,\n.pt-reco-rating {\n  padding: 2px 7px;\n  line-height: 18px;\n  background: rgba(0, 0, 0, 0.75);\n  color: #ffb400;\n  font-size: 14px;\n  border-radius: 6px;\n}\n\n.pt-reco-quality {\n  margin-right: 4px;\n  font-weight: bold;\n  color: #fff;\n}\n\n.pt-reco-quality:empty {\n  display: none;\n}\n\na.pt-reco-card:focus .pt-reco-meta,\na.pt-reco-card:hover .pt-reco-meta {\n  display: flex;\n}\n\na.pt-reco-card img {\n  display: block;\n  width: 220px;\n  height: 330px;\n  object-fit: cover;\n  border-radius: 8px;\n  background: #333;\n}\n\n.pt-reco-title {\n  display: block;\n  padding: 0 2px; /* text nenalepený na kraje karty (fokus pozadí) */\n  margin-top: 6px;\n  font-size: 16px;\n  text-align: center;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.pt-reco-year {\n  display: block;\n  padding: 0 2px;\n  margin-top: 2px;\n  font-size: 14px;\n  color: #9a9a9a;\n  text-align: center;\n}\n\na.pt-reco-card:focus,\n#pt-reco-gate input:focus,\n#pt-reco-gate button:focus {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 2px;\n}\n\n/* plné pozadí pod vybranou kartou, ať je text čitelný i přes backdrop */\na.pt-reco-card:focus {\n  background: #1a1a1a;\n}\n\n/* na PC dělá červený nadpis :hover webu, na TV je jen :focus */\na.pt-reco-card:focus .pt-reco-title,\na.pt-reco-card:hover .pt-reco-title {\n  color: #be1e1e;\n}\n\n/* nadpis výsledků hledání – stejné proporce i barva jako nadpis řady\n   v doporučeních (.pt-reco-row-title) */\nbody.pt-search main h1.title {\n  font-size: 22px !important;\n  line-height: 1.2 !important;\n  margin: 12px 0 8px 16px !important;\n}\n\n/* menší mezera pod vyhledáváním (jako přepínače + nadpis řady) */\nbody.pt-search main section.section {\n  padding-top: 16px !important;\n}\n\n/* tlačítko Filtry svisle na střed nadpisu (12px + půl řádku nadpisu\n   − půl tlačítka) */\nbody.pt-search .video-listing__filters-bar {\n  margin-top: 8px !important;\n}\n\nbody.pt-search main h1.title span {\n  color: #fff !important;\n}\n\n/* ===== Doporučení – řada s postery na šířku (backdropy), karta zabere\n   místo dvou běžných (2 × 220 px + mezera) ===== */\na.pt-reco-card--wide {\n  width: 452px;\n}\n\na.pt-reco-card--wide img {\n  width: 452px;\n  height: 254px;\n}\n\n/* obal posteru – kotva pro badge; ořez rohu pro šikmou pásku */\n.pt-reco-poster {\n  position: relative;\n  display: block;\n  overflow: hidden;\n  border-radius: 8px;\n}\n\n/* badge na posteru – společný základ (slot určuje místo a tvar) */\n.pt-reco-badge {\n  position: absolute;\n  z-index: 1;\n  box-sizing: border-box;\n  background: #be1e1e;\n  color: #fff;\n  font-weight: bold;\n  line-height: 1.2;\n  /* černý stín, ať badge vynikne i na světlém/červeném posteru */\n  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.8);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n/* štítky vlevo dole – kontejner (~10 % od spodu), víc štítků nad sebou */\n.pt-reco-pills {\n  position: absolute;\n  left: 0;\n  bottom: 10%;\n  z-index: 1;\n  max-width: 92%;\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n}\n\n/* puntík stavu dostupnosti v levém spodním rohu: šedý = ještě nezjištěno,\n   žlutý = právě se hledá; po načtení zmizí */\n.pt-reco-dot {\n  position: absolute;\n  left: 8px;\n  bottom: 8px;\n  z-index: 2;\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n  border: 2px solid rgba(0, 0, 0, 0.7);\n  box-sizing: border-box;\n}\n\n.pt-reco-dot--missing {\n  background: #888;\n}\n\n.pt-reco-dot--loading {\n  background: #ffb400;\n}\n\n/* štítek („pill\") – u levého kraje, vpravo zakulacený, šířka podle textu */\n.pt-reco-badge--pill {\n  position: relative;\n  max-width: 100%;\n  margin-top: 6px;\n  padding: 6px 14px;\n  font-size: 16px;\n  border-radius: 0 999px 999px 0;\n}\n\n.pt-reco-badge--pill:first-child {\n  margin-top: 0;\n}\n\n/* barvy badge: červená je výchozí, žlutá pro doporučení, tmavá (barva\n   pozadí) pro nenápadné informace jako „Bez dabingu\" */\n.pt-reco-badge--yellow {\n  background: #ffb400;\n  color: #000;\n}\n\n.pt-reco-badge--dark {\n  background: #1a1a1a;\n  color: #bbb;\n}\n\n/* slot 'ribbon' – šikmá páska přes levý horní roh (stoupá zleva\n   doprava); konce ořízne poster (overflow hidden) */\n.pt-reco-badge--ribbon {\n  top: 30px;\n  left: -46px;\n  width: 180px;\n  padding: 5px 0;\n  font-size: 14px;\n  text-align: center;\n  letter-spacing: 0.5px;\n  text-overflow: clip;\n  transform: rotate(-45deg);\n}\n\n/* skeleton karty, než dorazí data z TMDB – stejné rozměry jako karta\n   (poster 220×330 + nadpis + rok), šedá jako podklad posteru */\n.pt-reco-skel {\n  flex: none;\n  width: 220px;\n  margin-right: 12px;\n}\n\n.pt-reco-skel-img {\n  display: block;\n  width: 220px;\n  height: 330px;\n  border-radius: 8px;\n  background: #333;\n}\n\n.pt-reco-skel--wide,\n.pt-reco-skel--wide .pt-reco-skel-img {\n  width: 452px;\n}\n\n.pt-reco-skel--wide .pt-reco-skel-img {\n  height: 254px;\n}\n\n/* pruhy místo nadpisu a roku – výška odpovídá jejich řádkům */\n.pt-reco-skel-line {\n  display: block;\n  width: 70%;\n  height: 14px;\n  margin: 9px auto 0;\n  border-radius: 4px;\n  background: #333;\n}\n\n.pt-reco-skel-line--short {\n  width: 30%;\n  height: 12px;\n  margin-top: 5px;\n}\n\n/* původní stránka (Oblíbená/Právě sledované) v režimu doporučení je\n   klikatelný návrat – vypadá a reaguje jako ostatní přepínače */\nbody.pt-favorites .pt-reco-return {\n  cursor: pointer;\n}\n\n/* srdíčko „v oblíbených\" – vlevo dole na posteru, jen při fokusu/hoveru\n   (třídu pt-reco-card--fav dává skript podle seznamu oblíbených) */\n.pt-reco-fav {\n  display: none;\n  position: absolute;\n  left: 6px;\n  bottom: 2px;\n  z-index: 2;\n  line-height: 0;\n}\n\n.pt-reco-fav svg {\n  fill: #be1e1e;\n  -webkit-filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));\n  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));\n}\n\na.pt-reco-card--fav:focus .pt-reco-fav,\na.pt-reco-card--fav:hover .pt-reco-fav {\n  display: block;\n}\n\n/* ===== Hledání z posteru – nejlepší verze jako první karta =====\n   Červený rámeček stejné šířky/odsazení jako žlutý fokus (při fokusu ho\n   nahradí). Kreslí se přes box-shadow – ten na rozdíl od outline sleduje\n   border-radius i na starém Tizen Chromium; pozadí jako poster při fokusu. */\nbody.pt-search .video-listing > .video-wrapper.pt-best a.video--link {\n  display: block;\n  padding: 8px;\n  background: #1a1a1a;\n  border-radius: 8px;\n  outline: none !important;\n  box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 8px #be1e1e;\n}\n\nbody.pt-search .video-listing > .video-wrapper.pt-best a.video--link:focus,\nbody.pt-search .video-listing > .video-wrapper.pt-best a.video--link:hover {\n  outline: none !important;\n  /* žlutý fokus uvnitř, vně zůstává 2 px červené – pořád poznat, že je\n     to nejlepší verze */\n  box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 6px #ffb400, 0 0 0 8px #be1e1e;\n}\n\n.pt-quality {\n  display: block;\n  font-size: 13px;\n  line-height: 18px;\n  color: #bfbfbf;\n  margin-top: 4px;\n  overflow-wrap: break-word;\n}\n\n/* ===== Oblíbená – naposledy přehrávané (šedý blok nad videi) ===== */\n#pt-history {\n  margin: 0 8px 16px;\n  padding: 4px 12px 8px;\n  /* tmavě šedá, poloprůhledná – prosvítá backdrop (jako boxy v doporučení\n     a dlaždice filmu ve hledání) */\n  background: rgba(34, 34, 34, 0.72);\n  border-radius: 8px;\n}\n\nbody.pt-reco #pt-history {\n  display: none !important;\n}\n\n.pt-history-title {\n  color: #fff;\n  font-size: 22px;\n  margin: 12px 0 8px; /* + 8 px padding řádku = 16 px k náhledům */\n}\n\n.pt-history-row {\n  display: flex;\n  overflow: hidden; /* posun šipkami (scrollStripToCard), jako řady doporučení */\n  padding: 8px 4px; /* místo pro fokus rámeček */\n  margin: 0 -4px;\n}\n\n/* karta na 2/3 běžné (náhled 237×133) – vejde se jich ~7, poslední\n   oříznutá naznačuje, že řádek pokračuje */\na.pt-hist-card {\n  flex: none;\n  width: 237px;\n  margin-right: 12px;\n  color: #fff;\n  text-decoration: none;\n  border-radius: 8px;\n}\n\na.pt-hist-card:last-child {\n  margin-right: 0;\n}\n\n/* náhled 16:9 drží výšku i před načtením obrázku (bez aspect-ratio) */\n.pt-hist-thumb {\n  position: relative;\n  display: block;\n  padding-top: 56.25%;\n  background: #1a1a1a; /* šedý blok má #333 – zástupce musí být vidět */\n  border-radius: 8px;\n  overflow: hidden;\n}\n\n.pt-hist-thumb img {\n  position: absolute;\n  top: 0;\n  left: 0;\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n\n.pt-hist-title {\n  display: block;\n  margin-top: 4px;\n  padding: 0 4px 4px;\n  font-size: 14px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n/* fokus jako u doporučené verze ve hledání: box-shadow sleduje zaoblení\n   karty i na starém Tizen Chromium, pozadí jako poster při fokusu */\na.pt-hist-card:focus,\na.pt-hist-card:hover {\n  outline: none !important;\n  background: #1a1a1a;\n  box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 6px #ffb400;\n}\n\na.pt-hist-card:focus .pt-hist-title,\na.pt-hist-card:hover .pt-hist-title {\n  color: #be1e1e;\n}\n\n.pt-hist-progress {\n  position: absolute;\n  height: 5px;\n  left: 0;\n  bottom: 0;\n  background: #e72d2d;\n}\n\n.pt-hist-remaining {\n  position: absolute;\n  right: 6px;\n  bottom: 10px;\n  border-radius: 4px;\n  background: rgba(0, 0, 0, .85);\n  color: #fff;\n  padding: 3px 6px;\n  font-size: 14px;\n}\n\n/* ===== Karty videí (hledání, oblíbená, právě sledované) – typografie\n   jako nadpis karty v doporučeních: bílý, normální řez, 16px; zarovnání\n   vlevo a víc řádků zůstává. Fokus/hover = červený jako u posteru. ===== */\nbody.pt-search .video__title,\nbody.pt-favorites .video__title {\n  color: #fff !important;\n  /* názvy souborů bývají dlouhé – menší písmo (jako rok u posteru) */\n  font-size: 14px !important;\n  font-weight: 400 !important;\n  line-height: 1.3 !important;\n  margin-top: 6px !important;\n}\n\n/* plné pozadí pod vybranou dlaždicí (jako u posteru v doporučeních),\n   ať je název čitelný i přes backdrop */\nbody.pt-search a.video--link:focus,\nbody.pt-search a.video--link:hover,\nbody.pt-favorites a.video--link:focus,\nbody.pt-favorites a.video--link:hover {\n  background: #1a1a1a;\n  border-radius: 8px;\n}\n\nbody.pt-search a.video--link:focus .video__title,\nbody.pt-search a.video--link:hover .video__title,\nbody.pt-favorites a.video--link:focus .video__title,\nbody.pt-favorites a.video--link:hover .video__title {\n  color: #be1e1e !important;\n}\n\n/* lajky/dislajky – malý štítek v pravém horním rohu náhledu (jako\n   hvězdička v doporučeních), bez ikonky; lajk žlutý, dislike červený */\nbody.pt-search .video__header,\nbody.pt-favorites .video__header {\n  position: relative;\n}\n\nbody.pt-search .video__tag--likes,\nbody.pt-favorites .video__tag--likes {\n  position: absolute !important;\n  top: 6px;\n  right: 6px;\n  z-index: 2;\n  width: auto !important;\n  min-width: 0 !important;\n  margin: 0 !important;\n  background: transparent !important;\n}\n\nbody.pt-search .video__tag--like,\nbody.pt-favorites .video__tag--like,\nbody.pt-search .video__tag--dislike,\nbody.pt-favorites .video__tag--dislike {\n  display: block !important;\n  width: auto !important;\n  min-width: 0 !important;\n  height: auto !important;\n  margin: 0 !important;\n  padding: 2px 8px !important;\n  text-align: center;\n  background: rgba(0, 0, 0, 0.75) !important;\n  color: #ffb400 !important;\n  font-size: 14px !important;\n  font-weight: 400 !important;\n  line-height: 1.4 !important;\n  border-radius: 6px !important;\n}\n\nbody.pt-search .video__tag--dislike,\nbody.pt-favorites .video__tag--dislike {\n  color: #d8232a !important;\n}\n\nbody.pt-search .video__tag--likes picture,\nbody.pt-favorites .video__tag--likes picture,\nbody.pt-search .video__tag--likes img,\nbody.pt-favorites .video__tag--likes img {\n  display: none !important;\n}\n\n/* prázdný blok lajků (video bez hodnocení) nic nezobrazuje */\nbody.pt-search .video__tag--likes:empty,\nbody.pt-favorites .video__tag--likes:empty {\n  display: none !important;\n}\n\n/* ikonka palce před počtem (jako hvězdička u posteru) – inline SVG\n   (Material Icons, Apache 2.0) v barvě štítku */\nbody.pt-search .video__tag--like:before,\nbody.pt-favorites .video__tag--like:before,\nbody.pt-search .video__tag--dislike:before,\nbody.pt-favorites .video__tag--dislike:before {\n  content: \"\";\n  display: inline-block;\n  width: 13px;\n  height: 13px;\n  margin-right: 5px;\n  vertical-align: -1px;\n  background-repeat: no-repeat;\n  background-position: center;\n  background-size: contain;\n}\n\nbody.pt-search .video__tag--like:before,\nbody.pt-favorites .video__tag--like:before {\n  background-image: url(\"data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23ffb400' d='M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z'/%3E%3C/svg%3E\");\n}\n\nbody.pt-search .video__tag--dislike:before,\nbody.pt-favorites .video__tag--dislike:before {\n  background-image: url(\"data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23d8232a' d='M15 3H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.59-6.59c.36-.36.58-.86.58-1.41V5c0-1.1-.9-2-2-2zm4 0v12h4V3h-4z'/%3E%3C/svg%3E\");\n}\n\n/* nedostupný titul (na prehrajto není použitelná verze) – ztlumený jen\n   samotný obrázek nad tmavým podkladem (jen pod obrázkem, ne pod\n   textem); název, rok i badge zůstávají plně vidět; při fokusu/hoveru\n   i obrázek naplno */\na.pt-reco-card--unavailable .pt-reco-poster {\n  background: #1a1a1a;\n}\n\na.pt-reco-card--unavailable .pt-reco-poster img {\n  opacity: 0.5;\n}\n\na.pt-reco-card--unavailable:focus .pt-reco-poster img,\na.pt-reco-card--unavailable:hover .pt-reco-poster img {\n  opacity: 1;\n}\n\n/* hledání omezené webem (429) – hláška s odpočtem nového pokusu */\n#pt-blocked {\n  max-width: 900px;\n  margin: 60px auto;\n  padding: 24px 28px;\n  background: #222;\n  border-left: 6px solid #be1e1e;\n  border-radius: 8px;\n}\n\n.pt-blocked-title {\n  margin: 0 0 8px;\n  color: #fff;\n  font-size: 22px;\n  font-weight: bold;\n}\n\n.pt-blocked-sub {\n  margin: 0;\n  color: #bbb;\n  font-size: 16px;\n}\n\n/* virtualizace řady doporučení – náhrada odpojených karet vlevo */\n.pt-reco-spacer {\n  display: block;\n  flex: none;\n  height: 1px;\n}\n\n/* ===== Hledání – dlaždice s informacemi o filmu (TMDB) ===== */\n/* backdrop filmu za stránkou jako v doporučeních */\nbody.pt-movie-bg #pt-reco-backdrop.pt-visible {\n  opacity: 0.3;\n}\n\nbody.pt-movie-bg .content,\nbody.pt-movie-bg .header,\nbody.pt-movie-bg main,\nbody.pt-movie-bg .section {\n  background: transparent !important;\n}\n\n/* rodič (.grid-container) je ve hledání flex řádek se zalamováním –\n   dlaždice musí zabrat celý řádek. Okraje lícují s náhledy videí\n   (obal karty má padding 8 px + okraj výpisu 8 px). Poster je absolutně pozicovaný a o kus\n   přesahuje box nahoře i dole (výška se řídí boxem); šířku v poměru\n   2:3 a odsazení textu dopočítá skript (fitMoviePoster). */\n#pt-movie {\n  position: relative;\n  -webkit-box-flex: 0;\n  flex: 0 0 auto;\n  width: calc(100% - 32px);\n  min-height: 262px;\n  margin: 22px 16px 34px;\n  padding: 16px 24px 16px 248px;\n  background: rgba(20, 20, 20, 0.72);\n  border-radius: 10px;\n  color: #fff;\n}\n\n.pt-movie-poster {\n  position: absolute;\n  top: -18px;\n  bottom: -18px;\n  left: 20px;\n  width: 199px;\n  background-color: #333;\n  background-size: cover;\n  background-position: center;\n  border-radius: 8px;\n  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.7);\n}\n\n.pt-movie-body {\n  min-width: 0;\n}\n\n#pt-movie .pt-movie-title {\n  margin: 0 0 2px;\n  font-size: 36px;\n  line-height: 1.15;\n  font-weight: bold;\n  color: #be1e1e;\n}\n\n.pt-movie-orig {\n  margin: 0 0 6px;\n  font-size: 23px;\n  color: #bbb;\n}\n\n.pt-movie-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  margin: 6px 0 8px;\n}\n\n.pt-movie-chip {\n  margin: 0 8px 4px 0;\n  padding: 3px 10px;\n  font-size: 17px;\n  line-height: 1.3;\n  color: #fff;\n  background: rgba(255, 255, 255, 0.12);\n  border-radius: 6px;\n}\n\n.pt-movie-chip--rating {\n  color: #000;\n  font-weight: bold;\n  background: #ffb400;\n}\n\n.pt-movie-chip--plain {\n  padding-left: 4px;\n  background: transparent;\n  color: #ddd;\n}\n\n.pt-movie-tagline {\n  margin: 0 0 6px;\n  font-size: 18px;\n  font-style: italic;\n  color: #ccc;\n}\n\n.pt-movie-overview {\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 4;\n  overflow: hidden;\n  max-width: 1300px;\n  margin: 0 0 8px;\n  font-size: 19px;\n  line-height: 1.42;\n  color: #eee;\n}\n\n/* režie/herci – vedlejší, zašedlé */\n.pt-movie-credit {\n  margin: 0 0 2px;\n  font-size: 15px;\n  line-height: 1.4;\n  color: #777;\n}\n\n.pt-movie-label {\n  color: #5c5c5c;\n}\n\n/* s dlaždicí je nadpis s dotazem zbytečný (dotaz je ve vyhledávání)\n   a ubraná výška drží první řadu výsledků na obrazovce */\nbody.pt-movie-info main .section__header {\n  display: none !important;\n}\n\n/* ===== Právě sledované – backdrop filmu fokusovaného videa (TMDB) ===== */\nbody.pt-watched-bg #pt-reco-backdrop.pt-visible {\n  opacity: 0.3;\n}\n\nbody.pt-watched-bg .content,\nbody.pt-watched-bg .header,\nbody.pt-watched-bg main,\nbody.pt-watched-bg .section {\n  background: transparent !important;\n}\n\n/* Vlastní styly uživatele. */";
+  var CUSTOM_CSS = "/*\n * Funkční styly aplikace TizenPrehrajTo (režimy stránek, fokus, fullscreen player).\n * Vlastní vizuální úpravy patří do userStyles.css, ne sem.\n *\n * Jednotná paleta ovládacích prvků (CSS proměnné nejsou kvůli starším\n * Tizenům – hodnoty držet synchronní ručně):\n *   pozadí tlačítek  #333\n *   rámeček          2px solid #777\n *   text             #fff\n *   akcent (aktivní) #ffb400, text na akcentu #000\n *   border-radius    8px\n *   fokus/hover      outline 4px solid #ffb400, offset 2px\n */\n\n/* ===== Globální ===== */\n/* všude border-box a rozměry v px (TV renderuje vždy 1920×1080) */\nhtml {\n  box-sizing: border-box;\n}\n\n*,\n*:before,\n*:after {\n  box-sizing: inherit;\n}\n\n/* Načítání a přechody stránek: dokud skript neusadí layout, je vidět\n   jen tmavé pozadí (html.pt-loading + body bez .pt-ready), pak se obsah\n   plynule prolne. Při odchodu ze stránky skript vrátí html.pt-loading\n   a obsah se rychle ztratí do pozadí. Barva = pozadí tmavého webu. */\nhtml.pt-loading {\n  background: #1a1a1a !important;\n}\n\nbody:not(.pt-ready),\nhtml.pt-loading body {\n  opacity: 0 !important;\n}\n\nbody.pt-ready {\n  opacity: 1;\n  transition: opacity 0.25s ease-out;\n}\n\nhtml.pt-loading body.pt-ready {\n  transition-duration: 0.15s;\n}\n\n/* srdíčko „přidat do oblíbených“ – skript ho přesouvá z thumbnailu do\n   řádku štítků pod ním (úplně vpravo); background/radius kopíruje ze\n   štítku s délkou videa */\nbody.pt-search .video__header .video-favorite,\nbody.pt-favorites .video__header .video-favorite {\n  position: static !important;\n  margin: 5px 0 0 8px !important;\n  justify-content: center;\n}\n\nbody.pt-search .video__header .video-favorite a,\nbody.pt-favorites .video__header .video-favorite a,\nbody.pt-search .video__header .video-favorite button,\nbody.pt-favorites .video__header .video-favorite button {\n  background: transparent !important;\n  border: 0 !important;\n  margin: 0 !important;\n  padding: 0 !important;\n  color: inherit !important;\n  font-size: inherit !important;\n  line-height: 1;\n  display: inline-flex;\n  align-items: center;\n}\n\n/* všechny štítky pod thumbnailem (délka, lajky, velikost i srdíčko)\n   mají stejnou výšku */\nbody.pt-search .video__header .video__tag,\nbody.pt-favorites .video__header .video__tag,\nbody.pt-search .video__header .video-favorite,\nbody.pt-favorites .video__header .video-favorite {\n  height: 36px;\n  box-sizing: border-box;\n  display: inline-flex !important;\n  align-items: center;\n}\n\n/* štítky uvnitř skupiny vpravo nesmí dědit horní odsazení řádku */\nbody.pt-search .video__header .video__tag--others .video__tag,\nbody.pt-favorites .video__header .video__tag--others .video__tag {\n  margin-top: 0 !important;\n}\n\n/* srdíčko „přidat do oblíbených“ – fokus šipkou dolů z videa */\nbody.pt-search .video-favorite:focus,\nbody.pt-favorites .video-favorite:focus,\nbody.pt-search .video-favorite :focus,\nbody.pt-favorites .video-favorite :focus {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 2px;\n  border-radius: 4px;\n}\n\n/* dialog výběru seznamů po kliknutí na srdíčko vyřizuje skript sám\n   (odklikne checkbox) – nemá ani probliknout; visibility (ne display)\n   kvůli zachování layoutu pro detekci checkboxů */\nbody.pt-fav-auto .reveal-overlay,\nbody.pt-fav-auto .reveal,\nbody.pt-fav-auto .dialog,\nbody.pt-fav-auto .modal,\nbody.pt-fav-auto [class*=\"popup\"],\nbody.pt-fav-auto [class*=\"tooltip\"] {\n  visibility: hidden !important;\n}\n\n/* jednou obsloužený dialog/popover zůstává neviditelný napořád –\n   visibility (ne display), aby mu zůstal layout pro příští detekci */\n.pt-fav-dialog {\n  visibility: hidden !important;\n}\n\n/* OSD hláška (přepínání zvuku/titulků) */\n#pt-osd {\n  position: fixed;\n  left: 50%;\n  bottom: 86px;\n  transform: translateX(-50%);\n  z-index: 9500;\n  background: rgba(0, 0, 0, 0.75);\n  color: #fff;\n  font-size: 22px;\n  padding: 10px 22px;\n  border-radius: 8px;\n  opacity: 0;\n  pointer-events: none;\n  transition: opacity 0.2s;\n}\n\n#pt-osd.pt-osd--visible {\n  opacity: 1;\n}\n\n/* vlastní našeptávač (#pt-suggest) – kopie nabídky webu s reálně\n   fokusovatelnými položkami; fokus musí z inputu odejít, jinak OK\n   na TV jen znovu otevře klávesnici */\n#pt-suggest {\n  position: fixed;\n  z-index: 9600;\n  background: #333;\n  border: 2px solid #777;\n  border-radius: 8px;\n  max-height: 648px;\n  overflow: auto;\n  padding: 5px 0;\n}\n\n/* nativní dropdown webu je po dobu otevřeného overlaye schovaný,\n   aby pod ním neprosvítal (třídu přidává/odebírá skript) */\n.pt-native-suggest-hidden {\n  visibility: hidden !important;\n}\n\n.pt-suggest-item {\n  display: block;\n  padding: 8px 16px;\n  color: #fff;\n  font-size: 20px;\n  text-decoration: none;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.pt-suggest-item:focus {\n  outline: none;\n  background: #ffb400;\n  color: #000;\n}\n\n#feedback,\n.popup,\n.nav--mobile,\n.button--menu,\nfooter.footer {\n  display: none !important;\n}\n\n/* jednotný fokus/hover pro všechny ovládací prvky */\ninput.video-search-phrase:focus,\n.header__links a:focus,\n.button--filters:focus,\n.button--filters:hover,\n.filters-group__item:focus,\n.dialog a:focus,\n.dialog button:focus,\n.dialog input:focus,\n.pagination a:focus,\n.pagination a:hover,\na.pt-switch:focus,\na.pt-switch:hover,\n.pt-reco-return:focus,\n.pt-reco-return:hover,\n.pt-filter:focus,\n.pt-filter:hover {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 2px;\n}\n\na.video--link:focus {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 2px;\n  border-radius: 8px;\n}\n\n/* ===== Domovská stránka – stejná hlavička jako na oblíbených ===== */\nbody.pt-home .logo,\nbody.pt-home .nav,\nbody.pt-home .top-bar-left,\nbody.pt-home main .section,\nbody.pt-home #switch-theme-form,\nbody.pt-home .header a[href=\"#registration\"],\nbody.pt-home .header a[href=\"/profil/nahrat-soubor\"] {\n  display: none !important;\n}\n\nbody.pt-home .grid-container {\n  max-width: none !important;\n  width: 100% !important;\n  padding-left: 24px !important;\n  padding-right: 24px !important;\n}\n\nbody.pt-home .top-bar {\n  background: transparent !important;\n}\n\nbody.pt-home .top-bar-right,\nbody.pt-home .suggest-wrapper,\nbody.pt-home .suggest,\nbody.pt-home .form-search,\nbody.pt-home .form__group--search {\n  width: 100% !important;\n  max-width: none !important;\n  float: none !important;\n}\n\nbody.pt-home input.video-search-phrase {\n  width: 100% !important;\n}\n\nbody.pt-home .header__section {\n  display: block !important;\n}\n\nbody.pt-home .header__links {\n  justify-content: flex-end;\n  background: transparent !important;\n}\n\n/* ===== Výsledky vyhledávání – vyhledávání + filtry + videa ===== */\nbody.pt-search .logo,\nbody.pt-search .nav,\nbody.pt-search #switch-theme-form,\nbody.pt-search .header__section.show-for-large,\nbody.pt-search main > .grid-x:not(:last-child) h1 {\n  display: none !important;\n}\n\n/* obsah přes celou šířku obrazovky (web omezuje .page na 1184 px) */\nbody.pt-search .page,\nbody.pt-favorites .page {\n  max-width: none !important;\n  width: 100% !important;\n  margin: 0 !important;\n}\n\nbody.pt-search .grid-container {\n  max-width: none !important;\n  width: 100% !important;\n  padding-left: 24px !important;\n  padding-right: 24px !important;\n}\n\n/* vyhledávání přes celou šířku (logo je schované) */\nbody.pt-search .top-bar-left {\n  display: none !important;\n}\n\nbody.pt-search .top-bar-right,\nbody.pt-search .suggest-wrapper,\nbody.pt-search .suggest,\nbody.pt-search .form-search,\nbody.pt-search .form__group--search {\n  width: 100% !important;\n  max-width: none !important;\n  float: none !important;\n}\n\nbody.pt-search input.video-search-phrase {\n  width: 100% !important;\n}\n\n/* tlačítko filtrů ve výsledcích – stejné žluté zvýraznění jako\n   aktivní přepínač/filtr na oblíbených */\nbody.pt-search .button--filters {\n  background: #ffb400 !important;\n  border: 2px solid #ffb400 !important;\n  border-radius: 8px;\n  color: #000 !important;\n  /* proporce jako přepínače na oblíbených (.pt-switch) */\n  font-size: 18px !important;\n  line-height: 1.2 !important;\n  padding: 6px 20px !important;\n  margin: 0 !important;\n  height: auto !important;\n  min-height: 0 !important;\n}\n\n/* ikonka filtru pryč – stačí text, jako u ostatních tlačítek */\nbody.pt-search .button--filters img,\nbody.pt-search .button--filters svg,\nbody.pt-search .button--filters .icon {\n  display: none !important;\n}\n\nbody.pt-search .button--filters:focus {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 3px;\n}\n\n/* Přepínač režimu vedle vyhledávání. V jednoduché hlavičce je přímo za polem. */\n.header .pt-profile-bar {\n  position: relative;\n  box-sizing: border-box;\n  padding-right: 166px !important;\n  min-height: 50px;\n}\n\nbody .header input.video-search-phrase.pt-profile-input {\n  width: calc(100% - 166px) !important;\n  display: inline-block;\n  vertical-align: middle;\n}\n\n#pt-profile-switch {\n  display: inline-flex;\n  position: relative;\n  z-index: 101;\n  box-sizing: border-box;\n  vertical-align: middle;\n  align-items: center;\n  justify-content: space-around;\n  margin: 0 0 0 16px;\n  padding: 3px;\n  width: 150px;\n  height: 50px;\n  background: #2e2e2e;\n  border: 2px solid #838383;\n  border-radius: 25px;\n  cursor: pointer;\n}\n\n.pt-profile-bar > #pt-profile-switch {\n  position: absolute;\n  right: 0;\n  top: 50%;\n  margin: -25px 0 0;\n}\n\n#pt-profile-switch:before {\n  content: \"\";\n  position: absolute;\n  left: 3px;\n  top: 3px;\n  width: 70px;\n  height: 40px;\n  background: #ffba00;\n  border-radius: 20px;\n  transition: transform .16s ease;\n}\n\n#pt-profile-switch[aria-checked=\"true\"]:before {\n  transform: translateX(100%);\n}\n\n#pt-profile-switch svg {\n  position: relative;\n  width: 35px;\n  height: 35px;\n  color: white;\n}\n\n#pt-profile-switch[aria-checked=\"false\"] svg:first-child,\n#pt-profile-switch[aria-checked=\"true\"] svg:last-child {\n  color: #101010;\n}\n\n#pt-profile-switch:hover,\n#pt-profile-switch:focus {\n  outline: none !important;\n  border-color: #fff;\n  box-shadow: 0 0 0 3px #fff;\n}\n\n.header .pt-language-bar {\n  padding-left: 112px !important;\n}\n\nbody .header input.video-search-phrase.pt-profile-input.pt-language-input {\n  width: calc(100% - 278px) !important;\n}\n\n#pt-language-switch {\n  display: inline-flex;\n  position: relative;\n  z-index: 101;\n  box-sizing: border-box;\n  vertical-align: middle;\n  align-items: center;\n  justify-content: center;\n  width: 96px;\n  height: 50px;\n  margin: 0 16px 0 0;\n  padding: 0;\n  border: 2px solid #838383;\n  border-radius: 25px;\n  background: #2e2e2e;\n  color: #fff;\n  font-size: 19px;\n  font-weight: bold;\n  cursor: pointer;\n}\n\n.pt-language-bar > #pt-language-switch {\n  position: absolute;\n  left: 0;\n  top: 50%;\n  margin: -25px 0 0;\n}\n\n#pt-language-switch svg {\n  margin-right: 8px;\n}\n\n#pt-language-switch:hover,\n#pt-language-switch:focus {\n  background: #ffb400;\n  border-color: #ffb400;\n  color: #121212;\n  outline: none;\n}\n\n/* ===== Oblíbená videa (výchozí stránka) – search + premium + videa ===== */\nbody.pt-favorites .logo,\nbody.pt-favorites .nav,\nbody.pt-favorites .top-bar-left,\nbody.pt-favorites #switch-theme-form,\nbody.pt-favorites .section__header,\nbody.pt-favorites .breadcrumbs {\n  display: none !important;\n}\n\nbody.pt-favorites .grid-container {\n  max-width: none !important;\n  width: 100% !important;\n  padding-left: 24px !important;\n  padding-right: 24px !important;\n}\n\nbody.pt-favorites .top-bar-right,\nbody.pt-favorites .suggest-wrapper,\nbody.pt-favorites .suggest,\nbody.pt-favorites .form-search,\nbody.pt-favorites .form__group--search {\n  width: 100% !important;\n  max-width: none !important;\n  float: none !important;\n}\n\nbody.pt-favorites input.video-search-phrase {\n  width: 100% !important;\n}\n\n/* premium info v liště – stejný šedý box jako ostatní prvky,\n   pravou hranou zarovnaný na search (dorovnává skript) */\nbody.pt-favorites .header__links {\n  justify-content: flex-end;\n}\n\nbody.pt-favorites .header__links li a,\nbody.pt-favorites .header__links li button,\nbody.pt-home .header__links li a,\nbody.pt-home .header__links li button {\n  display: inline-flex;\n  align-items: center;\n  padding: 6px 20px;\n  background: #333;\n  color: #fff !important;\n  border: 2px solid #777;\n  border-radius: 8px;\n  text-decoration: none;\n}\n\n/* přepínač Oblíbená videa / Právě sledovaná pod vyhledáváním\n   (stejná mezera nad i pod – dole přičti 8px margin karty videa,\n   obsah stránky nemá vlastní horní odsazení) */\nbody.pt-favorites .pt-switch-row {\n  position: relative;\n  display: flex;\n  justify-content: center;\n  margin: 16px 0 24px;\n}\n\n/* mezera mezi přepínači (flex gap staré Tizen Chromium neumí) */\nbody.pt-favorites .pt-switch-row > .pt-switch {\n  margin: 0 8px;\n}\n\n/* v doporučeních odsazení dělá #pt-reco + nadpis řady */\nbody.pt-reco .pt-switch-row {\n  margin-bottom: 8px;\n}\n\n/* filtry doby (\"24 hodin\", \"7 dní\", \"14 dní\") přesunuté z právě\n   sledovaných – vpravo na úrovni přepínače, vzhled jako tlačítka */\nbody.pt-favorites .pt-filter-group {\n  position: absolute;\n  right: 24px;\n  top: 50%;\n  transform: translateY(-50%);\n  display: flex;\n  align-items: center;\n}\n\nbody.pt-favorites .pt-filter-group .pt-filter + .pt-filter {\n  margin-left: 12px;\n}\n\nbody.pt-favorites .pt-filter-group .pt-filter {\n  display: inline-flex;\n  align-items: center;\n  font-size: 18px;\n  line-height: 1.2;\n  padding: 6px 20px;\n  background: #333;\n  color: #fff !important;\n  border: 2px solid #777;\n  border-radius: 8px;\n  text-decoration: none;\n  cursor: pointer;\n}\n\n/* aktivní filtr – značí ho skript podle třídy od webu nebo shody URL */\nbody.pt-favorites .pt-filter-group .pt-filter--active {\n  background: #ffb400;\n  border-color: #ffb400;\n  color: #000 !important;\n}\n\nbody.pt-favorites main,\nbody.pt-favorites main .section {\n  padding-top: 0 !important;\n  margin-top: 0 !important;\n}\n\n/* paginace – šedá tlačítka, okraje zarovnává skript na hrany mřížky */\nbody.pt-favorites .pagination a,\nbody.pt-search .pagination a {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  padding: 6px 16px;\n  background: #333;\n  color: #fff !important;\n  border: 2px solid #777;\n  border-radius: 8px;\n  text-decoration: none;\n}\n\n/* aktuální stránka v paginaci – žlutá jako ostatní aktivní prvky */\nbody.pt-favorites .pagination a.pagination-active,\nbody.pt-search .pagination a.pagination-active {\n  background: #ffb400;\n  border-color: #ffb400;\n  color: #000 !important;\n}\n\nbody.pt-favorites .pt-switch {\n  font-size: 18px;\n  padding: 6px 20px;\n  background: #333;\n  color: #fff;\n  border: 2px solid #777;\n  border-radius: 8px;\n}\n\n/* aktivní stránka – zvýrazněná, nejde fokusovat (je to span) */\nbody.pt-favorites .pt-switch--active {\n  background: #ffb400;\n  border-color: #ffb400;\n  color: #000;\n}\n\n/* ===== Mřížka videí (oblíbená i vyhledávání): 5 karet vedle sebe,\n   zarovnané doleva; .pt-fav-grid přidává na oblíbených skript ===== */\nbody.pt-favorites .pt-fav-grid,\nbody.pt-search .video-listing {\n  display: flex !important;\n  flex-wrap: wrap;\n  justify-content: flex-start;\n  width: auto !important;\n  max-width: none !important;\n  margin: 0 8px !important;\n}\n\n/* ve hledání je .grid-container flex řádek – .video-listing by se\n   smrskl na obsah a při pár výsledcích by karty (20 % šířky) byly menší;\n   takhle má vždy celou šířku */\nbody.pt-search .video-listing {\n  -webkit-box-flex: 1;\n  flex: 1 1 100%;\n  min-width: 0;\n}\n\n/* obal karty = 1/5 řádku, mezery tvoří jeho padding (16 px mezi kartami);\n   vnitřní kontejner webu má vlastní margin 12 px – ten pryč, jinak karta\n   přetéká obal */\nbody.pt-favorites .pt-fav-grid > *,\nbody.pt-search .video-listing > .video-wrapper {\n  flex: 0 0 auto;\n  width: 20% !important;\n  max-width: none !important;\n  margin: 0 0 16px !important;\n  padding: 0 8px !important;\n}\n\nbody.pt-favorites .video__picture--container,\nbody.pt-search .video__picture--container {\n  margin: 0 !important;\n}\n\nbody.pt-favorites .video-wrapper .video,\nbody.pt-search .video-wrapper .video,\nbody.pt-favorites .video__picture--container,\nbody.pt-search .video__picture--container,\nbody.pt-favorites .video__title,\nbody.pt-search .video__title {\n  width: 100% !important;\n  max-width: 100% !important;\n}\n\n/* karta: do thumbnailu nic nezasahuje – pod ním délka vlevo,\n   HD/lajky/velikost vpravo, pak teprve název */\nbody.pt-favorites .video__header,\nbody.pt-search .video__header {\n  display: flex !important;\n  flex-wrap: wrap;\n  align-items: center;\n}\n\nbody.pt-favorites .video__header .video__picture,\nbody.pt-search .video__header .video__picture {\n  width: 100% !important;\n}\n\nbody.pt-favorites .video__header img.thumb,\nbody.pt-search .video__header img.thumb {\n  width: 100% !important;\n  height: auto !important;\n}\n\nbody.pt-favorites .video__header .video__tag,\nbody.pt-search .video__header .video__tag,\nbody.pt-favorites .video__header .video__tag--others,\nbody.pt-search .video__header .video__tag--others {\n  position: static !important;\n  margin: 5px 0 0 !important;\n}\n\nbody.pt-favorites .video__header .video__tag--time,\nbody.pt-search .video__header .video__tag--time {\n  margin-right: auto !important;\n}\n\nbody.pt-favorites .video__header .video__tag--others,\nbody.pt-search .video__header .video__tag--others {\n  display: flex !important;\n  align-items: center;\n}\n\nbody.pt-favorites .video__header .video__tag--size,\nbody.pt-search .video__header .video__tag--size {\n  margin-left: 8px !important;\n}\n\n/* ikonka kvality (HD) je zbytečná (selektor s .video__header musí\n   přebít display:inline-flex štítků výše) */\nbody.pt-favorites .video__tag--format,\nbody.pt-search .video__tag--format,\nbody.pt-favorites .video__header .video__tag--format,\nbody.pt-search .video__header .video__tag--format {\n  display: none !important;\n}\n\n/* ikona play překrývala thumbnail */\nbody.pt-favorites .video__play,\nbody.pt-search .video__play {\n  display: none !important;\n}\n\n/* ===== Video stránka – fullscreen player + titulek + hodnocení ===== */\nbody.pt-video {\n  overflow: hidden !important;\n}\n\nbody.pt-video #video-player-row {\n  position: fixed;\n  inset: 0;\n  margin: 0 !important;\n  z-index: 9000;\n  background: #000;\n}\n\nbody.pt-video #video-player-row .cell,\nbody.pt-video .video--detail,\nbody.pt-video #video-wrap {\n  width: 100vw !important;\n  height: 100vh !important;\n  max-width: none !important;\n  margin: 0 !important;\n  padding: 0 !important;\n}\n\nbody.pt-video #content_video {\n  width: 100vw !important;\n  height: 100vh !important;\n  padding-top: 0 !important;\n}\n\nbody.pt-video #content_video video {\n  object-fit: contain;\n  width: 100%;\n  height: 100%;\n}\n\n/* Ovládací lišta video.js: při přehrávání schovaná (zbytečně se\n   překresluje), ukáže se při pauze a krátce při přetáčení šipkami */\nbody.pt-video .vjs-control-bar,\nbody.pt-video .vjs-big-play-button {\n  display: none !important;\n}\n\nbody.pt-video.pt-paused .vjs-control-bar,\nbody.pt-video.pt-seeking .vjs-control-bar {\n  display: flex !important;\n  opacity: 1 !important;\n  visibility: visible !important;\n  font-size: 13px;\n}\n\n/* vrstva s titulky (video.js) musí zůstat viditelná i se schovanou\n   ovládací lištou */\nbody.pt-video .vjs-text-track-display {\n  display: block !important;\n  visibility: visible !important;\n  opacity: 1 !important;\n  z-index: 9002;\n}\n\n/* vlastní titulky modu (TV nevykreslí stopy webu) – nad videem, při\n   pauze výš, ať je nepřekryje ovládací lišta */\n#pt-subs {\n  display: none;\n  position: fixed;\n  left: 0;\n  right: 0;\n  bottom: 56px;\n  z-index: 9003;\n  text-align: center;\n  pointer-events: none;\n}\n\nbody.pt-video #pt-subs.pt-subs--on {\n  display: block;\n}\n\nbody.pt-video.pt-paused #pt-subs,\nbody.pt-video.pt-seeking #pt-subs {\n  bottom: 120px;\n}\n\n/* jako na streamovacích službách: bez výrazného boxu, bílé písmo\n   s tmavým obrysem (víc stínů = obrys; -webkit-text-stroke kreslí na TV\n   hrubě) a jemné podložení kvůli čitelnosti na světlé scéně */\n.pt-subs-text {\n  display: inline-block;\n  max-width: 76%;\n  padding: 2px 14px;\n  font-size: 36px;\n  line-height: 1.28;\n  font-weight: 600;\n  letter-spacing: 0.2px;\n  color: #fff;\n  white-space: pre-line;\n  background: rgba(0, 0, 0, 0.28);\n  border-radius: 6px;\n  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,\n    0 2px 6px rgba(0, 0, 0, 0.9);\n}\n\n/* Titulek a hodnocení jako overlay – viditelné jen při pauze */\nbody.pt-video h1.title {\n  position: fixed;\n  top: 22px;\n  left: 38px;\n  max-width: 1344px;\n  z-index: 9001;\n  color: #fff !important;\n  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);\n  transition: opacity 0.3s;\n  margin: 0;\n}\n\nbody.pt-video h1.title span {\n  color: #fff !important;\n}\n\nbody.pt-video .rate {\n  position: fixed;\n  top: 22px;\n  right: 38px;\n  z-index: 9001;\n  color: #fff !important;\n  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);\n  transition: opacity 0.3s;\n  background: rgba(0, 0, 0, 0.5);\n  padding: 6px 12px;\n  border-radius: 6px;\n}\n\nbody.pt-video .rate span {\n  color: #fff !important;\n}\n\nbody.pt-video:not(.pt-paused) h1.title,\nbody.pt-video:not(.pt-paused) .rate {\n  opacity: 0;\n  pointer-events: none;\n}\n\n/* ------------------------------------------------------------------ */\n/* Doporučení (TMDB)                                                   */\n/* ------------------------------------------------------------------ */\n#pt-reco {\n  display: none;\n}\n\nbody.pt-reco #pt-reco {\n  display: block;\n  padding: 8px 0 0 40px;\n}\n\n/* backdrop fokusovaného filmu musí prosvítat skrz obal stránky\n   i hlavičku (vyhledávání + navigaci) až k hornímu okraji */\nbody.pt-reco .content,\nbody.pt-reco .header {\n  background: transparent !important;\n}\n\n#pt-reco-backdrop {\n  position: fixed;\n  top: 0;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  z-index: -1;\n  opacity: 0;\n  transition: opacity 0.4s;\n  pointer-events: none;\n}\n\nbody.pt-reco #pt-reco-backdrop.pt-visible {\n  opacity: 0.3;\n}\n\n/* fade na pravém okraji – jeden fixní element přes celou výšku okna\n   nad vším (řady, mezery, backdrop), postery „mizí\" do pozadí; dřív byl\n   po řadách a v mezerách mezi nimi zůstávaly „díry\" */\n#pt-reco-fade {\n  display: none;\n  position: fixed;\n  top: 0;\n  right: 0;\n  bottom: 0;\n  width: 160px;\n  z-index: 100;\n  background: linear-gradient(to right, rgba(26, 26, 26, 0), #1a1a1a);\n  pointer-events: none;\n}\n\nbody.pt-reco #pt-reco-fade {\n  display: block;\n}\n\n/* jednotlivé obrázky se prolínají jako vrstvy uvnitř kontejneru */\n.pt-reco-layer {\n  position: absolute;\n  top: 0;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  background-size: cover;\n  background-position: center;\n  opacity: 0;\n  transition: opacity 0.3s;\n}\n\n.pt-reco-layer--on {\n  opacity: 1;\n}\n\nbody.pt-reco .pt-fav-grid,\nbody.pt-reco .pagination,\nbody.pt-reco .pt-filter-group {\n  display: none !important;\n}\n\n#pt-reco-gate {\n  margin: 130px auto 0;\n  text-align: center;\n}\n\n#pt-reco-gate p {\n  color: #fff;\n  font-size: 20px;\n  margin: 0 0 16px;\n}\n\n#pt-reco-gate input {\n  display: block;\n  width: 420px;\n  max-width: 90%;\n  margin: 0 auto 16px;\n  padding: 10px 16px;\n  font-size: 18px;\n  color: #fff;\n  background: #333;\n  border: 2px solid #777;\n  border-radius: 8px;\n}\n\n#pt-reco-gate button {\n  padding: 8px 26px;\n  font-size: 18px;\n  color: #fff;\n  background: #333;\n  border: 2px solid #777;\n  border-radius: 8px;\n  cursor: pointer;\n}\n\n.pt-reco-err {\n  color: #ff6b6b;\n  min-height: 22px;\n  margin: 12px 0 0;\n}\n\n.pt-reco-group--hidden {\n  display: none;\n}\n\n/* zvýrazněná řada – červený box přes celou sekci; vpravo navazuje\n   na fade gradient, proto je zakulacený jen vlevo */\n.pt-reco-row--boxed {\n  background: rgba(190, 30, 30, 0.5);\n  border-radius: 8px 0 0 8px;\n  padding: 4px 12px 10px;\n  margin-left: -12px;\n}\n\n/* žlutý blok (2. skupina) – stejná opacita jako červený, text tmavý;\n   fokusovaná karta má tmavé pozadí, tam zůstává červený nadpis a šedý rok */\n.pt-reco-row--yellow {\n  background: rgba(255, 180, 0, 0.5);\n}\n\n.pt-reco-row--yellow .pt-reco-row-title,\n.pt-reco-row--yellow .pt-reco-title {\n  color: #1a1a1a;\n}\n\n.pt-reco-row--yellow .pt-reco-year {\n  color: #3a3a3a;\n}\n\n.pt-reco-row--yellow a.pt-reco-card:focus .pt-reco-year,\n.pt-reco-row--yellow a.pt-reco-card:hover .pt-reco-year {\n  color: #9a9a9a;\n}\n\n/* šedý blok (přes restyle sezónní řady) – jako #pt-history */\n.pt-reco-row--gray {\n  background: rgba(34, 34, 34, 0.72);\n}\n\n/* tematický (sezónní) pás – pozadí, malůvky i sníh přes celou šířku\n   stránky až k levému kraji, bez zaoblení; dole místo na scénu\n   (XMAS_H v christmas.ts). Pozadí nese .pt-reco-bleed, který JS\n   natáhne doleva (setupThemeRow); obsah řady je nad ním. */\n.pt-reco-row--theme {\n  padding: 4px 12px 100px;\n  margin-left: -12px;\n}\n\n.pt-reco-row--theme .pt-reco-row-title,\n.pt-reco-row--theme .pt-reco-strip {\n  position: relative;\n  z-index: 1;\n}\n\n.pt-reco-bleed {\n  position: absolute;\n  top: 0;\n  right: 0;\n  bottom: 0;\n  left: -12px;\n  overflow: hidden;\n  pointer-events: none;\n  z-index: 0;\n}\n\n/* Vánoce: červený pás (stejná červená jako box novinek) */\n.pt-reco-row--xmas .pt-reco-bleed {\n  background: rgba(190, 30, 30, 0.5);\n}\n\n/* scéna pod postery */\n.pt-reco-decor {\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  height: 104px;\n}\n\n.pt-reco-decor svg {\n  display: block;\n}\n\n.pt-xmas-sprite {\n  position: absolute;\n}\n\n/* stromečky se pohupují (otáčení kolem paty); sněhulák stojí */\n.pt-xmas-sway {\n  transform-origin: 50% 100%;\n  animation: pt-xmas-sway 3.6s ease-in-out infinite alternate;\n}\n\n@keyframes pt-xmas-sway {\n  from { transform: rotate(-4deg); }\n  to { transform: rotate(4deg); }\n}\n\n/* Dráhy na svahu generuje christmas.ts. Saně a míček se pohybují\n   samostatně, aby mohl míček seskočit a vytáhnout saně nahoru. */\n.pt-xmas-actors div {\n  position: absolute;\n  left: 0;\n  top: 0;\n}\n\n.pt-xmas-actors .pt-xmas-sled {\n  left: -26px;\n  top: -16px;\n  transform-origin: 26px 16px;\n  animation: pt-xmas-sled 18s linear infinite;\n}\n\n.pt-xmas-actors .pt-xmas-rope {\n  width: 25px;\n  height: 2px;\n  left: -21px;\n  top: 4px;\n  background: #28170e;\n  transform-origin: 100% 50%;\n  animation: pt-xmas-rope 18s linear infinite;\n}\n\n.pt-xmas-actors .pt-xmas-ball {\n  left: -16px;\n  top: -16px;\n  animation: pt-xmas-ball 18s linear infinite;\n}\n\n.pt-xmas-bounce {\n  width: 32px;\n  height: 32px;\n  transform-origin: 50% 100%;\n  animation: pt-xmas-bounce 18s linear infinite;\n}\n\n@keyframes pt-xmas-bounce {\n  0%, 21%, 22%, 25.8%, 27.5%, 82%, 83%, 86.8%, 88.5%, 100% { transform: scale(1); }\n  21.6%, 82.6% { transform: scale(1.05, 0.94); }\n  26.2%, 87.2% { transform: scale(1.11, 0.87); }\n  26.9%, 87.9% { transform: scale(0.98, 1.03); }\n}\n\n.pt-xmas-roll {\n  width: 32px;\n  height: 32px;\n  animation: pt-xmas-roll 18s linear infinite;\n}\n\n.pt-xmas-actors .pt-xmas-gaze {\n  left: 10px;\n  top: 9px;\n  animation: pt-xmas-gaze 18s ease-in-out infinite;\n}\n\n@keyframes pt-xmas-gaze {\n  0%, 16%, 89%, 100% { transform: translateX(0); }\n  3%, 13% { transform: translate(4px, 1px); }\n  20%, 81% { transform: translate(-4px, -1px); }\n  83%, 86% { transform: translate(4px, -1px); }\n}\n\n.pt-xmas-ball-eyes {\n  animation: pt-xmas-blink 3.7s steps(1) infinite;\n}\n\n@keyframes pt-xmas-blink {\n  0% { transform: scaleY(1); }\n  96.76% { transform: scaleY(0.15); }\n}\n\n.pt-xmas-actors .pt-xmas-penguin {\n  left: -21px;\n  top: -37px;\n  animation: pt-xmas-penguin 12.6s linear infinite;\n}\n\n/* Ballness WADDLE – kolébání o 0,1 rad, dva drobné poskoky za periodu. */\n.pt-xmas-waddle {\n  width: 42px;\n  height: 37px;\n  transform-origin: 50% 100%;\n  animation: pt-xmas-waddle 1.164s ease-in-out infinite;\n}\n\n@keyframes pt-xmas-waddle {\n  0%, 50%, 100% { transform: translateY(0) rotate(0deg); }\n  25% { transform: translateY(-1.8px) rotate(5.73deg); }\n  75% { transform: translateY(-1.8px) rotate(-5.73deg); }\n}\n\n.pt-xmas-turn {\n  width: 42px;\n  animation: pt-xmas-turn 12.6s steps(1) infinite;\n}\n\n@keyframes pt-xmas-turn {\n  0% { transform: scaleX(-1); }\n  50%, 100% { transform: scaleX(1); }\n}\n\n.pt-xmas-actors .pt-xmas-penguin-eyes {\n  left: 12.7px;\n  top: 8.7px;\n  animation: pt-xmas-penguin-blink 4.1s steps(1) infinite;\n}\n\n@keyframes pt-xmas-penguin-blink {\n  0% { transform: scaleY(1); }\n  97.07% { transform: scaleY(0.196); }\n}\n\n/* padající sníh přes celý pás (vločky a jejich @keyframes generuje\n   buildRecoSnow), běží trvale; při vzniku se rozsvítí přes opacity */\n.pt-snow {\n  position: absolute;\n  top: 0;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  overflow: hidden;\n  pointer-events: none;\n  z-index: 3;\n  opacity: 0;\n  transition: opacity 0.6s;\n}\n\n.pt-snow--on {\n  opacity: 1;\n}\n\n.pt-snow i {\n  position: absolute;\n  top: 0;\n  left: 0;\n  width: 10px;\n  height: 10px;\n  background: #fff;\n  border-radius: 50%;\n}\n\n.pt-reco-row {\n  position: relative;\n  margin: 0 0 22px;\n}\n\n.pt-reco-row-title {\n  color: #fff;\n  font-size: 22px;\n  margin: 12px 0 8px;\n}\n\n.pt-reco-strip {\n  display: flex;\n  overflow: hidden;\n  padding: 8px 4px;\n}\n\na.pt-reco-card {\n  position: relative;\n  flex: none;\n  width: 220px;\n  margin-right: 12px;\n  color: #fff;\n  text-decoration: none;\n  border-radius: 8px;\n}\n\n/* Oba štítky patří dovnitř obrázku, včetně širokých karet. */\n.pt-reco-poster > .pt-reco-meta {\n  position: absolute;\n  top: 6px;\n  right: 6px;\n  z-index: 3;\n  white-space: nowrap;\n  line-height: 0;\n  pointer-events: none;\n}\n\n.pt-reco-meta > .pt-reco-quality,\n.pt-reco-meta > .pt-reco-rating {\n  display: none;\n  padding: 2px 7px;\n  line-height: 18px;\n  background: rgba(0, 0, 0, 0.75);\n  color: #ffb400;\n  font-size: 14px;\n  font-weight: normal;\n  border-radius: 6px;\n}\n\na.pt-reco-card:focus .pt-reco-quality:not(:empty),\na.pt-reco-card:focus .pt-reco-rating:not(:empty),\na.pt-reco-card:hover .pt-reco-rating:not(:empty) {\n  display: inline-block;\n}\n\na.pt-reco-card:focus .pt-reco-quality:not(:empty) + .pt-reco-rating {\n  margin-left: 4px;\n}\n\na.pt-reco-card img {\n  display: block;\n  width: 220px;\n  height: 330px;\n  object-fit: cover;\n  border-radius: 8px;\n  background: #333;\n}\n\n.pt-reco-title {\n  display: block;\n  padding: 0 2px; /* text nenalepený na kraje karty (fokus pozadí) */\n  margin-top: 6px;\n  font-size: 16px;\n  text-align: center;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.pt-reco-year {\n  display: block;\n  padding: 0 2px;\n  margin-top: 2px;\n  font-size: 14px;\n  color: #9a9a9a;\n  text-align: center;\n}\n\na.pt-reco-card:focus,\n#pt-reco-gate input:focus,\n#pt-reco-gate button:focus {\n  outline: 4px solid #ffb400 !important;\n  outline-offset: 2px;\n}\n\n/* plné pozadí pod vybranou kartou, ať je text čitelný i přes backdrop */\na.pt-reco-card:focus {\n  background: #1a1a1a;\n}\n\n/* na PC dělá červený nadpis :hover webu, na TV je jen :focus */\na.pt-reco-card:focus .pt-reco-title,\na.pt-reco-card:hover .pt-reco-title {\n  color: #be1e1e;\n}\n\n/* nadpis výsledků hledání – stejné proporce i barva jako nadpis řady\n   v doporučeních (.pt-reco-row-title) */\nbody.pt-search main h1.title {\n  font-size: 22px !important;\n  line-height: 1.2 !important;\n  margin: 12px 0 8px 16px !important;\n}\n\n/* menší mezera pod vyhledáváním (jako přepínače + nadpis řady) */\nbody.pt-search main section.section {\n  padding-top: 16px !important;\n}\n\n/* tlačítko Filtry svisle na střed nadpisu (12px + půl řádku nadpisu\n   − půl tlačítka) */\nbody.pt-search .video-listing__filters-bar {\n  margin-top: 8px !important;\n}\n\nbody.pt-search main h1.title span {\n  color: #fff !important;\n}\n\n/* ===== Doporučení – řada s postery na šířku (backdropy), karta zabere\n   místo dvou běžných (2 × 220 px + mezera) ===== */\na.pt-reco-card--wide {\n  width: 452px;\n}\n\na.pt-reco-card--wide img {\n  width: 452px;\n  height: 254px;\n}\n\n/* obal posteru – kotva pro badge; ořez rohu pro šikmou pásku */\n.pt-reco-poster {\n  position: relative;\n  display: block;\n  overflow: hidden;\n  border-radius: 8px;\n}\n\n/* badge na posteru – společný základ (slot určuje místo a tvar) */\n.pt-reco-badge {\n  position: absolute;\n  z-index: 1;\n  box-sizing: border-box;\n  background: #be1e1e;\n  color: #fff;\n  font-weight: bold;\n  line-height: 1.2;\n  /* černý stín, ať badge vynikne i na světlém/červeném posteru */\n  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.8);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n/* štítky vlevo dole – kontejner (~10 % od spodu), víc štítků nad sebou */\n.pt-reco-pills {\n  position: absolute;\n  left: 0;\n  bottom: 10%;\n  z-index: 1;\n  max-width: 92%;\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n}\n\n/* puntík stavu dostupnosti v levém spodním rohu: šedý = ještě nezjištěno,\n   žlutý = právě se hledá; po načtení zmizí */\n.pt-reco-dot {\n  position: absolute;\n  left: 8px;\n  bottom: 8px;\n  z-index: 2;\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n  border: 2px solid rgba(0, 0, 0, 0.7);\n  box-sizing: border-box;\n}\n\n.pt-reco-dot--missing {\n  background: #888;\n}\n\n.pt-reco-dot--loading {\n  background: #ffb400;\n}\n\n/* štítek („pill\") – u levého kraje, vpravo zakulacený, šířka podle textu */\n.pt-reco-badge--pill {\n  position: relative;\n  max-width: 100%;\n  margin-top: 6px;\n  padding: 6px 14px;\n  font-size: 16px;\n  border-radius: 0 999px 999px 0;\n}\n\n.pt-reco-badge--pill:first-child {\n  margin-top: 0;\n}\n\n/* barvy badge: červená je výchozí, žlutá pro doporučení, tmavá (barva\n   pozadí) pro nenápadné informace jako „Bez dabingu\" */\n.pt-reco-badge--yellow {\n  background: #ffb400;\n  color: #000;\n}\n\n.pt-reco-badge--dark {\n  background: #1a1a1a;\n  color: #bbb;\n}\n\n/* slot 'ribbon' – šikmá páska přes levý horní roh (stoupá zleva\n   doprava); konce ořízne poster (overflow hidden) */\n.pt-reco-badge--ribbon {\n  top: 30px;\n  left: -46px;\n  width: 180px;\n  padding: 5px 0;\n  font-size: 14px;\n  text-align: center;\n  letter-spacing: 0.5px;\n  text-overflow: clip;\n  transform: rotate(-45deg);\n}\n\n/* skeleton karty, než dorazí data z TMDB – stejné rozměry jako karta\n   (poster 220×330 + nadpis + rok), šedá jako podklad posteru */\n.pt-reco-skel {\n  flex: none;\n  width: 220px;\n  margin-right: 12px;\n}\n\n.pt-reco-skel-img {\n  display: block;\n  width: 220px;\n  height: 330px;\n  border-radius: 8px;\n  background: #333;\n}\n\n.pt-reco-skel--wide,\n.pt-reco-skel--wide .pt-reco-skel-img {\n  width: 452px;\n}\n\n.pt-reco-skel--wide .pt-reco-skel-img {\n  height: 254px;\n}\n\n/* pruhy místo nadpisu a roku – výška odpovídá jejich řádkům */\n.pt-reco-skel-line {\n  display: block;\n  width: 70%;\n  height: 14px;\n  margin: 9px auto 0;\n  border-radius: 4px;\n  background: #333;\n}\n\n.pt-reco-skel-line--short {\n  width: 30%;\n  height: 12px;\n  margin-top: 5px;\n}\n\n/* původní stránka (Oblíbená/Právě sledované) v režimu doporučení je\n   klikatelný návrat – vypadá a reaguje jako ostatní přepínače */\nbody.pt-favorites .pt-reco-return {\n  cursor: pointer;\n}\n\n/* srdíčko „v oblíbených\" – vlevo dole na posteru, jen při fokusu/hoveru\n   (třídu pt-reco-card--fav dává skript podle seznamu oblíbených) */\n.pt-reco-fav {\n  display: none;\n  position: absolute;\n  left: 6px;\n  bottom: 2px;\n  z-index: 2;\n  line-height: 0;\n}\n\n.pt-reco-fav svg {\n  fill: #be1e1e;\n  -webkit-filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));\n  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));\n}\n\na.pt-reco-card--fav:focus .pt-reco-fav,\na.pt-reco-card--fav:hover .pt-reco-fav {\n  display: block;\n}\n\n/* ===== Hledání z posteru – nejlepší verze jako první karta =====\n   Červený rámeček stejné šířky/odsazení jako žlutý fokus (při fokusu ho\n   nahradí). Kreslí se přes box-shadow – ten na rozdíl od outline sleduje\n   border-radius i na starém Tizen Chromium; pozadí jako poster při fokusu. */\nbody.pt-search .video-listing > .video-wrapper.pt-best a.video--link {\n  display: block;\n  padding: 8px;\n  background: #1a1a1a;\n  border-radius: 8px;\n  outline: none !important;\n  box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 8px #be1e1e;\n}\n\nbody.pt-search .video-listing > .video-wrapper.pt-best a.video--link:focus,\nbody.pt-search .video-listing > .video-wrapper.pt-best a.video--link:hover {\n  outline: none !important;\n  /* žlutý fokus uvnitř, vně zůstává 2 px červené – pořád poznat, že je\n     to nejlepší verze */\n  box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 6px #ffb400, 0 0 0 8px #be1e1e;\n}\n\n.pt-quality {\n  display: block;\n  font-size: 13px;\n  line-height: 18px;\n  color: #bfbfbf;\n  margin-top: 4px;\n  overflow-wrap: break-word;\n}\n\n/* ===== Oblíbená – naposledy přehrávané (šedý blok nad videi) ===== */\n#pt-history {\n  margin: 0 8px 16px;\n  padding: 4px 12px 8px;\n  /* tmavě šedá, poloprůhledná – prosvítá backdrop (jako boxy v doporučení\n     a dlaždice filmu ve hledání) */\n  background: rgba(34, 34, 34, 0.72);\n  border-radius: 8px;\n}\n\nbody.pt-reco #pt-history {\n  display: none !important;\n}\n\n.pt-history-title {\n  color: #fff;\n  font-size: 22px;\n  margin: 12px 0 8px; /* + 8 px padding řádku = 16 px k náhledům */\n}\n\n.pt-history-row {\n  display: flex;\n  overflow: hidden; /* posun šipkami (scrollStripToCard), jako řady doporučení */\n  padding: 8px 4px; /* místo pro fokus rámeček */\n  margin: 0 -4px;\n}\n\n/* karta na 2/3 běžné (náhled 237×133) – vejde se jich ~7, poslední\n   oříznutá naznačuje, že řádek pokračuje */\na.pt-hist-card {\n  flex: none;\n  width: 237px;\n  margin-right: 12px;\n  color: #fff;\n  text-decoration: none;\n  border-radius: 8px;\n}\n\na.pt-hist-card:last-child {\n  margin-right: 0;\n}\n\n/* náhled 16:9 drží výšku i před načtením obrázku (bez aspect-ratio) */\n.pt-hist-thumb {\n  position: relative;\n  display: block;\n  padding-top: 56.25%;\n  background: #1a1a1a; /* šedý blok má #333 – zástupce musí být vidět */\n  border-radius: 8px;\n  overflow: hidden;\n}\n\n.pt-hist-thumb img {\n  position: absolute;\n  top: 0;\n  left: 0;\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n\n.pt-hist-title {\n  display: block;\n  margin-top: 4px;\n  padding: 0 4px 4px;\n  font-size: 14px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n/* fokus jako u doporučené verze ve hledání: box-shadow sleduje zaoblení\n   karty i na starém Tizen Chromium, pozadí jako poster při fokusu */\na.pt-hist-card:focus,\na.pt-hist-card:hover {\n  outline: none !important;\n  background: #1a1a1a;\n  box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 6px #ffb400;\n}\n\na.pt-hist-card:focus .pt-hist-title,\na.pt-hist-card:hover .pt-hist-title {\n  color: #be1e1e;\n}\n\n.pt-hist-progress {\n  position: absolute;\n  height: 5px;\n  left: 0;\n  bottom: 0;\n  background: #e72d2d;\n}\n\n.pt-hist-remaining {\n  position: absolute;\n  right: 6px;\n  bottom: 10px;\n  border-radius: 4px;\n  background: rgba(0, 0, 0, .85);\n  color: #fff;\n  padding: 3px 6px;\n  font-size: 14px;\n}\n\n/* ===== Karty videí (hledání, oblíbená, právě sledované) – typografie\n   jako nadpis karty v doporučeních: bílý, normální řez, 16px; zarovnání\n   vlevo a víc řádků zůstává. Fokus/hover = červený jako u posteru. ===== */\nbody.pt-search .video__title,\nbody.pt-favorites .video__title {\n  color: #fff !important;\n  /* názvy souborů bývají dlouhé – menší písmo (jako rok u posteru) */\n  font-size: 14px !important;\n  font-weight: 400 !important;\n  line-height: 1.3 !important;\n  margin-top: 6px !important;\n}\n\n/* plné pozadí pod vybranou dlaždicí (jako u posteru v doporučeních),\n   ať je název čitelný i přes backdrop */\nbody.pt-search a.video--link:focus,\nbody.pt-search a.video--link:hover,\nbody.pt-favorites a.video--link:focus,\nbody.pt-favorites a.video--link:hover {\n  background: #1a1a1a;\n  border-radius: 8px;\n}\n\nbody.pt-search a.video--link:focus .video__title,\nbody.pt-search a.video--link:hover .video__title,\nbody.pt-favorites a.video--link:focus .video__title,\nbody.pt-favorites a.video--link:hover .video__title {\n  color: #be1e1e !important;\n}\n\n/* lajky/dislajky – malý štítek v pravém horním rohu náhledu (jako\n   hvězdička v doporučeních), bez ikonky; lajk žlutý, dislike červený */\nbody.pt-search .video__header,\nbody.pt-favorites .video__header {\n  position: relative;\n}\n\nbody.pt-search .video__tag--likes,\nbody.pt-favorites .video__tag--likes {\n  position: absolute !important;\n  top: 6px;\n  right: 6px;\n  z-index: 2;\n  width: auto !important;\n  min-width: 0 !important;\n  margin: 0 !important;\n  background: transparent !important;\n}\n\nbody.pt-search .video__tag--like,\nbody.pt-favorites .video__tag--like,\nbody.pt-search .video__tag--dislike,\nbody.pt-favorites .video__tag--dislike {\n  display: block !important;\n  width: auto !important;\n  min-width: 0 !important;\n  height: auto !important;\n  margin: 0 !important;\n  padding: 2px 8px !important;\n  text-align: center;\n  background: rgba(0, 0, 0, 0.75) !important;\n  color: #ffb400 !important;\n  font-size: 14px !important;\n  font-weight: 400 !important;\n  line-height: 1.4 !important;\n  border-radius: 6px !important;\n}\n\nbody.pt-search .video__tag--dislike,\nbody.pt-favorites .video__tag--dislike {\n  color: #d8232a !important;\n}\n\nbody.pt-search .video__tag--likes picture,\nbody.pt-favorites .video__tag--likes picture,\nbody.pt-search .video__tag--likes img,\nbody.pt-favorites .video__tag--likes img {\n  display: none !important;\n}\n\n/* prázdný blok lajků (video bez hodnocení) nic nezobrazuje */\nbody.pt-search .video__tag--likes:empty,\nbody.pt-favorites .video__tag--likes:empty {\n  display: none !important;\n}\n\n/* ikonka palce před počtem (jako hvězdička u posteru) – inline SVG\n   (Material Icons, Apache 2.0) v barvě štítku */\nbody.pt-search .video__tag--like:before,\nbody.pt-favorites .video__tag--like:before,\nbody.pt-search .video__tag--dislike:before,\nbody.pt-favorites .video__tag--dislike:before {\n  content: \"\";\n  display: inline-block;\n  width: 13px;\n  height: 13px;\n  margin-right: 5px;\n  vertical-align: -1px;\n  background-repeat: no-repeat;\n  background-position: center;\n  background-size: contain;\n}\n\nbody.pt-search .video__tag--like:before,\nbody.pt-favorites .video__tag--like:before {\n  background-image: url(\"data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23ffb400' d='M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z'/%3E%3C/svg%3E\");\n}\n\nbody.pt-search .video__tag--dislike:before,\nbody.pt-favorites .video__tag--dislike:before {\n  background-image: url(\"data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23d8232a' d='M15 3H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.59-6.59c.36-.36.58-.86.58-1.41V5c0-1.1-.9-2-2-2zm4 0v12h4V3h-4z'/%3E%3C/svg%3E\");\n}\n\n/* nedostupný titul (na prehrajto není použitelná verze) – ztlumený jen\n   samotný obrázek nad tmavým podkladem (jen pod obrázkem, ne pod\n   textem); název, rok i badge zůstávají plně vidět; při fokusu/hoveru\n   i obrázek naplno */\na.pt-reco-card--unavailable .pt-reco-poster {\n  background: #1a1a1a;\n}\n\na.pt-reco-card--unavailable .pt-reco-poster img {\n  opacity: 0.5;\n}\n\na.pt-reco-card--unavailable:focus .pt-reco-poster img,\na.pt-reco-card--unavailable:hover .pt-reco-poster img {\n  opacity: 1;\n}\n\n/* hledání omezené webem (429) – hláška s odpočtem nového pokusu */\n#pt-blocked {\n  max-width: 900px;\n  margin: 60px auto;\n  padding: 24px 28px;\n  background: #222;\n  border-left: 6px solid #be1e1e;\n  border-radius: 8px;\n}\n\n.pt-blocked-title {\n  margin: 0 0 8px;\n  color: #fff;\n  font-size: 22px;\n  font-weight: bold;\n}\n\n.pt-blocked-sub {\n  margin: 0;\n  color: #bbb;\n  font-size: 16px;\n}\n\n/* virtualizace řady doporučení – náhrada odpojených karet vlevo */\n.pt-reco-spacer {\n  display: block;\n  flex: none;\n  height: 1px;\n}\n\n/* ===== Hledání – dlaždice s informacemi o filmu (TMDB) ===== */\n/* backdrop filmu za stránkou jako v doporučeních */\nbody.pt-movie-bg #pt-reco-backdrop.pt-visible {\n  opacity: 0.3;\n}\n\nbody.pt-movie-bg .content,\nbody.pt-movie-bg .header,\nbody.pt-movie-bg main,\nbody.pt-movie-bg .section {\n  background: transparent !important;\n}\n\n/* rodič (.grid-container) je ve hledání flex řádek se zalamováním –\n   dlaždice musí zabrat celý řádek. Okraje lícují s náhledy videí\n   (obal karty má padding 8 px + okraj výpisu 8 px). Poster je absolutně pozicovaný a o kus\n   přesahuje box nahoře i dole (výška se řídí boxem); šířku v poměru\n   2:3 a odsazení textu dopočítá skript (fitMoviePoster). */\n#pt-movie {\n  position: relative;\n  -webkit-box-flex: 0;\n  flex: 0 0 auto;\n  width: calc(100% - 32px);\n  min-height: 262px;\n  margin: 22px 16px 34px;\n  padding: 16px 24px 16px 248px;\n  background: rgba(20, 20, 20, 0.72);\n  border-radius: 10px;\n  color: #fff;\n}\n\n.pt-movie-poster {\n  position: absolute;\n  top: -18px;\n  bottom: -18px;\n  left: 20px;\n  width: 199px;\n  background-color: #333;\n  background-size: cover;\n  background-position: center;\n  border-radius: 8px;\n  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.7);\n}\n\n.pt-movie-body {\n  min-width: 0;\n}\n\n#pt-movie .pt-movie-title {\n  margin: 0 0 2px;\n  font-size: 36px;\n  line-height: 1.15;\n  font-weight: bold;\n  color: #be1e1e;\n}\n\n.pt-movie-orig {\n  margin: 0 0 6px;\n  font-size: 23px;\n  color: #bbb;\n}\n\n.pt-movie-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  margin: 6px 0 8px;\n}\n\n.pt-movie-chip {\n  margin: 0 8px 4px 0;\n  padding: 3px 10px;\n  font-size: 17px;\n  line-height: 1.3;\n  color: #fff;\n  background: rgba(255, 255, 255, 0.12);\n  border-radius: 6px;\n}\n\n.pt-movie-chip--rating {\n  color: #000;\n  font-weight: bold;\n  background: #ffb400;\n}\n\n.pt-movie-chip--plain {\n  padding-left: 4px;\n  background: transparent;\n  color: #ddd;\n}\n\n.pt-movie-tagline {\n  margin: 0 0 6px;\n  font-size: 18px;\n  font-style: italic;\n  color: #ccc;\n}\n\n.pt-movie-overview {\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 4;\n  overflow: hidden;\n  max-width: 1300px;\n  margin: 0 0 8px;\n  font-size: 19px;\n  line-height: 1.42;\n  color: #eee;\n}\n\n/* režie/herci – vedlejší, zašedlé */\n.pt-movie-credit {\n  margin: 0 0 2px;\n  font-size: 15px;\n  line-height: 1.4;\n  color: #777;\n}\n\n.pt-movie-label {\n  color: #5c5c5c;\n}\n\n/* s dlaždicí je nadpis s dotazem zbytečný (dotaz je ve vyhledávání)\n   a ubraná výška drží první řadu výsledků na obrazovce */\nbody.pt-movie-info main .section__header {\n  display: none !important;\n}\n\n/* ===== Právě sledované – backdrop filmu fokusovaného videa (TMDB) ===== */\nbody.pt-watched-bg #pt-reco-backdrop.pt-visible {\n  opacity: 0.3;\n}\n\nbody.pt-watched-bg .content,\nbody.pt-watched-bg .header,\nbody.pt-watched-bg main,\nbody.pt-watched-bg .section {\n  background: transparent !important;\n}\n\n/* Vlastní styly uživatele. */";
   function markLoading() {
       var de = document.documentElement;
       if (de && de.classList)

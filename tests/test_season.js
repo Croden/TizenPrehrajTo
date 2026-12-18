@@ -160,7 +160,10 @@ test('season', async ({ browser }) => {
       stars: trees.filter((e) => Array.from(e.querySelectorAll('path')).some(isStar)).length,
       balls: trees.filter((e) => e.querySelector('circle')).length,
       faces: trees.filter((e) => e.querySelector('[fill="#0d3b1e"], [stroke="#0d3b1e"]')).length,
-      outlined: trees.filter((e) => !e.querySelector('[stroke="#fff"]') && e.querySelector('[stroke="#000"]') && e.offsetHeight > snowman.offsetHeight).length,
+      outlined: trees.filter((e) => !e.querySelector('[stroke="#fff"]') && e.querySelector('[stroke="#000"]')).length,
+      snowmanHeight: snowman.offsetHeight,
+      treeHeight: trees.find(e => e.querySelector('circle'))?.offsetHeight,
+      gifts: Array.from(document.querySelectorAll('.pt-xmas-gifts svg'), e => e.getBoundingClientRect().height),
       snowman: snowman ? getComputedStyle(snowman).animationName : null,
       knitHat: !!(snowman && ['#1f5b3d', '#d8b45c', '#c2252f'].every(color => snowman.querySelector('[fill="' + color + '"]'))),
       presents: !!document.querySelector('.pt-xmas-gifts svg') };
@@ -168,6 +171,10 @@ test('season', async ({ browser }) => {
   ok('animace saní běží dokola', anim.sled === 'infinite');
   ok('všechny stromečky se pohupují, sněhulák stojí', anim.trees >= 8 && anim.sway === anim.trees && anim.snowman === 'none', JSON.stringify(anim));
   ok('hvězdu a ozdoby má jen jeden stromeček, žádný nemá obličej', anim.stars === 1 && anim.balls === 1 && anim.faces === 0, JSON.stringify(anim));
+  expect(anim.snowmanHeight).toBeGreaterThanOrEqual(68);
+  expect(anim.snowmanHeight).toBeLessThan(anim.treeHeight);
+  expect(anim.gifts.length).toBe(2);
+  expect(Math.max(...anim.gifts)).toBeLessThan(anim.snowmanHeight / 3);
   ok('vyšší stromy s černým obrysem, plzeňská čepice a dárky', anim.outlined === anim.trees && anim.knitHat && anim.presents, JSON.stringify(anim));
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'season-xmas.png') });
 

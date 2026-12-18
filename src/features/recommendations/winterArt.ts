@@ -56,7 +56,7 @@ function sprig(x: number, y: number, color: string) {
 }
 
 export const snowmanArt = `
-<svg viewBox="0 0 242 322" width="40" height="53" stroke="#000" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+<svg viewBox="0 0 242 322" width="54" height="72" stroke="#000" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
   <path d="M89 158L50 144L43 127L37 127L41 143L28 140L15 127L10 129L18 140L4 139L5 145L28 148L58 159L89 168Z
     M160 155L208 135L224 125L231 115L236 118L229 130L219 138L230 146L225 151L210 142L162 165Z" fill="#7a4f2b"/>
   <path d="M121 186C157 185 183 211 184 249Q186 277 166 296Q144 316 120 316Q97 314 75 295Q52 276 54 249C54 214 82 186 121 186Z" fill="#fff"/>
@@ -81,20 +81,20 @@ export const snowmanArt = `
   </g>
 </svg>`;
 
-export const giftsArt = `
-<svg width="60" height="40" viewBox="0 0 60 40" stroke="#000" stroke-width="1.8" stroke-linejoin="round">
-  <g transform="rotate(-4 19 35)">
-    <path d="M5 14H33V37H5Z" fill="#1f854b"/>
-    <path d="M5 19H33V23H5Z" fill="#17643e" stroke="none"/>
-    <path d="M3 12H35V19H3Z" fill="#39b869"/>
-    <path d="M16 12H22V37H16ZM19 12Q4 12 9 5Q14 0 19 12Q23 1 29 5Q33 12 19 12Z" fill="#ffbf23"/>
-  </g>
-  <g transform="rotate(5 42 37)">
-    <path d="M31 22H55V37H31Z" fill="#cb3137"/>
-    <path d="M29 18H57V24H29Z" fill="#ed4752"/>
-    <path d="M40 18H45V37H40ZM42 18Q29 18 34 12Q39 9 42 18Q47 8 51 12Q55 18 42 18Z" fill="#ffdf91"/>
-  </g>
-</svg>`;
+// Dva balíčky u kmene podle tree() z Ballness. Každý stojí na své části svahu.
+export function giftArt(blue: boolean) {
+  const box = blue ? '#3d8fe0' : '#e2413a';
+  const ribbon = blue ? '#f4c531' : '#f6e7a1';
+  const width = blue ? 22 : 28;
+  const height = blue ? 30 : 21;
+  return `<svg width="${blue ? 14 : 17}" height="${blue ? 20 : 15}" viewBox="-16 -8 32 ${height + 10}" stroke="#000" stroke-width="2.2" stroke-linejoin="round">
+    <g transform="rotate(${blue ? 2 : -2})">
+      <path fill="${box}" d="M${-width / 2} ${height}L${1-width / 2} 0L${width / 2} 1L${width / 2-0.5} ${height}Z"/>
+      <path fill="${ribbon}" stroke="none" d="M-2.5 1h5v${height-2}h-5Z"/>
+      <path fill="${ribbon}" d="M0 0Q-10 -11 -8.5 -1ZM0 0Q10 -11 8.5 -1Z"/>
+    </g>
+  </svg>`;
+}
 
 // Patra z tierPath v Ballness, sníh na větvích zjednodušený pro výšku 60–88 px.
 // Hvězda má stejný obrys jako sběratelská hvězda z render/star.ts.

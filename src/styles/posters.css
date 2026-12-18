@@ -8,38 +8,37 @@ a.pt-reco-card {
   border-radius: 8px;
 }
 
-/* kvalita a hodnocení v rohu posteru – jen u vybrané karty */
-.pt-reco-meta {
-  display: none;
+/* Oba štítky patří dovnitř obrázku, včetně širokých karet. */
+.pt-reco-poster > .pt-reco-meta {
   position: absolute;
   top: 6px;
   right: 6px;
   z-index: 3;
+  white-space: nowrap;
+  line-height: 0;
+  pointer-events: none;
 }
 
-.pt-reco-quality,
-.pt-reco-rating {
+.pt-reco-meta > .pt-reco-quality,
+.pt-reco-meta > .pt-reco-rating {
+  display: none;
   padding: 2px 7px;
   line-height: 18px;
   background: rgba(0, 0, 0, 0.75);
   color: #ffb400;
   font-size: 14px;
+  font-weight: normal;
   border-radius: 6px;
 }
 
-.pt-reco-quality {
-  margin-right: 4px;
-  font-weight: bold;
-  color: #fff;
+a.pt-reco-card:focus .pt-reco-quality:not(:empty),
+a.pt-reco-card:focus .pt-reco-rating:not(:empty),
+a.pt-reco-card:hover .pt-reco-rating:not(:empty) {
+  display: inline-block;
 }
 
-.pt-reco-quality:empty {
-  display: none;
-}
-
-a.pt-reco-card:focus .pt-reco-meta,
-a.pt-reco-card:hover .pt-reco-meta {
-  display: flex;
+a.pt-reco-card:focus .pt-reco-quality:not(:empty) + .pt-reco-rating {
+  margin-left: 4px;
 }
 
 a.pt-reco-card img {

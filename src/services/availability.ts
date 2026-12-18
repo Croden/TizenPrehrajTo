@@ -1,30 +1,37 @@
+import { knownEnglish, resolveEnglish } from './movieTitles';
 import { adultMode } from '../core/profile';
-import { compatibilityPenalty } from './playbackFeedback';
-import { persistentMap } from '../core/storage';
+import { availCacheGet, checkFor, fresh, reloadChecks, storeCheck, summarize } from './availabilityCache';
 import type { Movie, Availability, Video } from '../domain/types';
-import { currentYear, posterQuality, summarizeVersions, warningFor } from '../domain/versionScoring';
+import { currentYear, posterQuality, warningFor } from '../domain/versionScoring';
 import { setCardBadge } from '../features/recommendations/badges';
 import { allRecoCards, availKey, forEachAvailCard, type Card } from '../features/recommendations/state';
 import { fetchSearchResults } from './prehrajto';
 import { scrapeAcquire, scrapeLog, setBackgroundCheck } from './rateLimiter';
 import { getTmdbKey, tmdbFetch } from './tmdb';
 
-// Jedna položka pro oba režimy. Starší záznamy rok|název zůstanou
-// čitelné až do prvního nového výsledku se známým TMDB ID.
 const AVAIL_FEW = 3;
-const AVAIL_CACHE_KEY = 'tizenprehrajto.avail5';
-const AVAIL_REFRESH = 24 * 60 * 60 * 1000;
 export const AVAIL_DWELL_MS = 300;
-const AVAIL_MAX_ENTRIES = 4000;
 const AVAIL_RETRY_DELAY = 60 * 1000; // síťová chyba → znovu za minutu
 const AVAIL_MAX_RETRIES = 5;
 const AVAIL_MAX_BLOCKS = 5; // opakování po 429/omezení na jeden titul
 const AVAIL_ZERO_RECHECK = (window.__PT_SCRAPE__ && window.__PT_SCRAPE__.zeroRecheck) || 30 * 1000;
 const AVAIL_START_DELAY = 1000;
 const RECO_MIN_VOTE = 7;
-const cache = persistentMap<Availability>(AVAIL_CACHE_KEY, AVAIL_MAX_ENTRIES);
-export const flushAvailability = cache.flush;
-const availJobs: Record<string, { movie: Movie; user?: boolean; zeroChecked?: boolean; retries?: number; blocks?: number; cancelled?: boolean }> = {};
+
+interface AvailabilityJob {
+  movie: Movie;
+  adult: boolean;
+  query?: string;
+  missed?: string;
+  empty: string[];
+  rechecking?: boolean;
+  user?: boolean;
+  retries?: number;
+  blocks?: number;
+  cancelled?: boolean;
+}
+
+const availJobs: Record<string, AvailabilityJob> = {};
 const availQueue: string[] = []; // klíče čekající na fetch (fokus na začátek)
 setBackgroundCheck(() => availQueue.length > 0);
 const availRunning: Record<string, boolean> = {}; // key -> true, právě běží hledání (žlutý puntík)
@@ -32,35 +39,6 @@ let availWaitingUser = false; // čeká fronta na slot limiteru (fokus)?
 let availWaitingBg = false; // … (pozadí)?
 let availReady = false;
 let availStartTimer: number = 0;
-
-
-function availCacheGet(m: Movie) {
-  return cache.get(availKey(m)) || cache.get(m.year + '|' + m.title);
-}
-
-function availCacheSet(m: Movie, items: Video[], fromSearch = false) {
-  const prior = availCacheGet(m);
-  const movie = Object.assign({}, m, { runtime: m.runtime || prior?.runtime, aliases: m.aliases || prior?.aliases });
-  const result = summarizeVersions(items, movie, compatibilityPenalty);
-  if (fromSearch && !result.n) return;
-  return cache.set(availKey(m), Object.assign(result, { runtime: movie.runtime, aliases: movie.aliases, t: Date.now() }));
-}
-
-// Skutečné výsledky hledání jsou čerstvější než cache. Prázdná stránka,
-// omezení ani neznámý formát HTML nesmí zneplatnit dřívější úspěch.
-export function updateFromSearch(m: Movie, items: Video[]) {
-  if (m.id && m.year && items.length && !location.search && document.getElementById('snippet-videoListing-videoListingWrapper')) {
-    availCacheSet(m, items, true);
-  }
-}
-
-export function invalidateDeletedVideo() {
-  const notice = document.querySelector('main h1, main .alert, main .callout');
-  if (!notice || !/video (?:bylo |je )?(?:smazáno|odstraněno|neexistuje)|video nebylo nalezeno/i.test(notice.textContent || '')) return;
-  const path = location.pathname.replace(/\/+$/, '');
-  cache.removeWhere(entry => [entry.kids, entry.adult].some(choice => !!choice?.href && choice.href.replace(/\/+$/, '') === path));
-  cache.flush();
-}
 
 export function cancelAvailabilityQueue() {
   availQueue.length = 0;
@@ -71,7 +49,7 @@ export function cancelAvailabilityQueue() {
 }
 
 export function reloadAvailability() {
-  cache.reload();
+  reloadChecks();
   allRecoCards().forEach(bindAvailability);
 }
 
@@ -144,7 +122,7 @@ function enqueueAvailability(m: Movie, prio: 'front' | 'normal') {
   if (availRunning[availKey(m)]) return;
   const key = availKey(m);
   const inQ = availQueue.indexOf(key);
-  if (!availJobs[key]) availJobs[key] = { movie: m };
+  if (!availJobs[key]) availJobs[key] = { movie: m, adult: adultMode, empty: [] };
   if (prio === 'front') availJobs[key].user = true; // fokus → slot třídy 'user'
   if (inQ !== -1) availQueue.splice(inQ, 1);
   if (prio === 'front') availQueue.unshift(key);
@@ -172,10 +150,12 @@ export function prioritizeAvailability(card: Card) {
 export function refreshAvailability(card: Card) {
   const m = card.__ptMovie;
   if (!m || !m.title || !m.year) return;
-  const e = availCacheGet(m);
-  if (e) {
-    const preferred = adultMode ? e.sub : e.cz == null ? e.d : e.cz;
-    if (Date.now() - e.t < (preferred && !e.low ? 60 : 1) * AVAIL_REFRESH) return;
+  const en = knownEnglish(m);
+  const first = checkFor(m, adultMode && en || m.title);
+  if ((!adultMode || en !== undefined) && first && fresh(first)) {
+    if (first.n || en === '') return;
+    const second = en && checkFor(m, adultMode ? m.title : en);
+    if (second && fresh(second)) return;
   }
   availReady = true; // uživatel čeká na tuhle kartu – nečekat na start
   enqueueAvailability(m, 'front');
@@ -228,32 +208,84 @@ function startAvailability(key: string | null, done: (status: number) => void) {
   pumpAvailability();
 }
 
+// Každé další hledání se znovu zařadí do limiteru, i když jde o stejný film.
+function continueSearch(key: string, job: AvailabilityJob, query: string, delay = 0) {
+  job.query = query;
+  const enqueue = () => {
+    if (availJobs[key] !== job || job.cancelled || availQueue.indexOf(key) !== -1) return;
+    if (job.user) availQueue.unshift(key);
+    else availQueue.push(key);
+    // Bez prodlevy se fronta spustí hned po uvolnění stávajícího slotu.
+    if (delay) pumpAvailability();
+  };
+  if (delay) setTimeout(enqueue, delay);
+  else enqueue();
+}
+
+function finishCheck(key: string, job: AvailabilityJob, result: Availability) {
+  delete availJobs[key];
+  storeCheck(job.movie, result, job.missed);
+  applyAvailabilityToAll(job.movie, result);
+}
+
+function checkResults(key: string, job: AvailabilityJob, query: string, items: Video[]) {
+  if (job.cancelled) { delete availJobs[key]; return; }
+  const m = job.movie;
+  const result = summarize(m, items, query);
+  if (result.n) return finishCheck(key, job, result);
+  if (!items.length && !job.rechecking) job.empty.push(query);
+
+  // Po úplně prázdném výpisu zkusit nejprve překlad. Před zápisem
+  // neúspěchu zopakovat jen skutečně prázdné dotazy, každý jednou.
+  function complete() {
+    const empty = job.empty.shift();
+    if (empty) {
+      const delay = job.rechecking ? 0 : AVAIL_ZERO_RECHECK;
+      job.rechecking = true;
+      if (empty !== query) job.missed = query;
+      continueSearch(key, job, empty, delay);
+    } else finishCheck(key, job, result);
+  }
+  if (job.missed || job.rechecking) return complete();
+  return resolveEnglish(m).then(en => {
+    if (job.cancelled) { delete availJobs[key]; return; }
+    if (!en) return complete();
+    const other = query === en ? m.title : en;
+    job.missed = query;
+    const prior = checkFor(m, other);
+    if (prior?.n && fresh(prior)) {
+      return finishCheck(key, job, Object.assign({}, prior, { query: other, other: undefined }));
+    }
+    continueSearch(key, job, other);
+  });
+}
+
+function firstQuery(job: AvailabilityJob) {
+  if (job.query) return Promise.resolve(job.query);
+  const movie = job.movie;
+  const cs = checkFor(movie, movie.title);
+  // Při přechodu ze starší verze chybí u neúspěchu ověření druhého názvu.
+  if (!job.adult && (!cs || cs.n || !fresh(cs))) return Promise.resolve(movie.title);
+  return resolveEnglish(movie).then(en => {
+    if (!en) return movie.title;
+    const first = job.adult ? en : movie.title;
+    const prior = checkFor(movie, first);
+    if (!prior || prior.n || !fresh(prior)) return first;
+    job.missed = first;
+    return job.adult ? movie.title : en;
+  }, () => movie.title);
+}
+
 function runAvailability(key: string, done: (status: number) => void) {
   const job = availJobs[key];
   let status = 200;
-  scrapeLog('hledání', job.movie.title, job.user ? '(fokus)' : '');
   setAvailRunning(key, true);
-  fetchSearchResults(job.movie.title)
-    .then(function (items) {
-      // Úplně prázdné hledání bývá u známých filmů omezení webu (i bez
-      // 429) – neuložit hned, za AVAIL_ZERO_RECHECK ověřit znovu; až
-      // druhé prázdné hledání znamená „Nedostupné".
-      if (!items.length && job.cancelled) { delete availJobs[key]; return; }
-      if (!items.length && !job.zeroChecked) {
-        job.zeroChecked = true;
-        scrapeLog('prázdné hledání → ověřím znovu', job.movie.title);
-        setTimeout(function () {
-          if (availJobs[key] === job && availQueue.indexOf(key) === -1) {
-            availQueue.push(key);
-            pumpAvailability();
-          }
-        }, AVAIL_ZERO_RECHECK);
-        return;
-      }
-      delete availJobs[key];
-      const entry = availCacheSet(job.movie, items);
-      if (entry) applyAvailabilityToAll(job.movie, entry);
-    })
+  firstQuery(job).then(query => {
+    if (job.cancelled) { delete availJobs[key]; return; }
+    job.query = query;
+    scrapeLog('hledání', query, job.user ? '(fokus)' : '');
+    return fetchSearchResults(query).then(items => checkResults(key, job, query, items));
+  })
     .catch(function (err) {
       status = err && err.blocked ? 429 : 0;
       if (job.cancelled) { delete availJobs[key]; return; }

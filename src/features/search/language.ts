@@ -1,7 +1,7 @@
 import { cleanMovieQuery, normTitle } from '../../domain/titleParser';
 import type { Movie } from '../../domain/types';
-import { englishTitle } from '../../services/tmdb';
-import { saveSearchContext, searchPhrase } from './context';
+import { resolveEnglish } from '../../services/movieTitles';
+import { readSearchContext, saveSearchContext, searchPhrase } from './context';
 
 let target: { movie: Movie; english: string; toCzech: boolean } | undefined;
 
@@ -14,8 +14,8 @@ export function prepareLanguageSwitch(movie: Movie, knownEnglish?: string) {
     target = { movie, english, toCzech };
     mountLanguageSwitch();
   }
-  if (knownEnglish || movie.language === 'en') prepare(knownEnglish || movie.orig);
-  else if (movie.id) englishTitle(movie.id).then(prepare).catch(() => {});
+  if (knownEnglish) prepare(knownEnglish);
+  else resolveEnglish(movie).then(prepare).catch(() => {});
 }
 
 export function mountLanguageSwitch() {
@@ -44,4 +44,32 @@ export function mountLanguageSwitch() {
     input.classList.add('pt-language-input');
     input.parentNode?.insertBefore(button, input);
   }
+}
+
+// Jen první automatické otevření z posteru. Ruční přepnutí, filtry ani
+// omezená stránka nesmějí samy přepnout jazyk nebo vytvořit smyčku.
+export function tryAlternateSearch() {
+  const ctx = readSearchContext();
+  if (!ctx?.auto || !document.getElementById('snippet-videoListing-videoListingWrapper')) return;
+  const first = searchPhrase();
+  // Při obnově stránky nebo opakování stejného dotazu už rozhoduje uživatel.
+  saveSearchContext(ctx, first, ctx.english);
+  if (location.search || document.querySelector('.pt-best')) return;
+  function replace(english: string) {
+    if (!english) return;
+    const query = first === english ? ctx.title : english;
+    if (query === first) return;
+    saveSearchContext(ctx, query, english, false, first);
+    location.replace('/hledej/' + encodeURIComponent(query));
+  }
+  if (ctx.english) return replace(ctx.english);
+  // Pomalý překlad už nesmí přerušit ruční práci s výsledky.
+  let cancelled = false;
+  const cancel = () => { cancelled = true; };
+  const events = ['keydown', 'click', 'input', 'pagehide'];
+  for (const event of events) window.addEventListener(event, cancel, true);
+  resolveEnglish(ctx).catch(() => '').then(en => {
+    for (const event of events) window.removeEventListener(event, cancel, true);
+    if (!cancelled) replace(en);
+  });
 }

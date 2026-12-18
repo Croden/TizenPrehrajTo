@@ -1,4 +1,4 @@
-import { updateFromSearch } from '../../services/availability';
+import { updateFromSearch } from '../../services/availabilityCache';
 import { compatibilityPenalty } from '../../services/playbackFeedback';
 import { describeVideo, qualityLabel } from '../../domain/videoInfo';
 import { searchMovie } from './movie';
@@ -51,7 +51,7 @@ export function injectBestPick() {
     const sc = scoreVersion(item, adultMode, info) - compatibilityPenalty(info) + (fav ? 10000 : 0);
     if (!best || sc > best.sc) best = { el: wrappers[i], sc, fav };
   }
-  updateFromSearch(movie, items);
+  updateFromSearch(movie, items, ctx?.query || (movie.orig === searchPhrase() ? movie.orig : movie.title), ctx?.missed);
   if (!best) return true;
   const clone = best.el.cloneNode(true) as HTMLElement;
   clone.classList.add('pt-best');

@@ -13,7 +13,8 @@ import { addSwitchButton } from './features/layout';
 import { initVideoPage } from './features/player/player';
 import { openReco } from './features/recommendations/index';
 import { clearRecoPos, isBackNavigation, readRecoPos } from './features/recommendations/position';
-import { flushAvailability, invalidateDeletedVideo, reloadAvailability } from './services/availability';
+import { flushAvailability, invalidateDeletedVideo } from './services/availabilityCache';
+import { reloadAvailability } from './services/availability';
 import { initThumbRotation } from './features/thumbnails';
 import { getTmdbKey } from './services/tmdb';
 

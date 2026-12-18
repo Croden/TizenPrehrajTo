@@ -19,9 +19,9 @@ export function toPoster(movie: TmdbResult, wide: boolean): Poster {
 
 function createCard(): Card {
   const card = document.createElement('a') as Card;
-  card.innerHTML = '<span class="pt-reco-poster"><img alt=""><span class="pt-reco-fav"></span></span>' +
-    '<span class="pt-reco-title"></span><span class="pt-reco-year"></span>' +
-    '<span class="pt-reco-meta"><span class="pt-reco-quality"></span><span class="pt-reco-rating"></span></span>';
+  card.innerHTML = '<span class="pt-reco-poster"><img alt=""><span class="pt-reco-fav"></span>' +
+    '<span class="pt-reco-meta"><span class="pt-reco-quality"></span><span class="pt-reco-rating"></span></span></span>' +
+    '<span class="pt-reco-title"></span><span class="pt-reco-year"></span>';
   const heart = card.querySelector('.pt-reco-fav')!;
   heart.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">' +
     '<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09' +
@@ -47,7 +47,6 @@ export function bindCard(row: Row, index: number, reusable?: Card): Card {
   card.querySelector('.pt-reco-year')!.textContent = movie.year;
   const rating = card.querySelector<HTMLElement>('.pt-reco-rating')!;
   rating.textContent = movie.vote ? '★ ' + movie.vote.toFixed(1) : '';
-  rating.style.display = movie.vote ? '' : 'none';
   register(card);
   markFavoriteCard(card);
   bindAvailability(card);

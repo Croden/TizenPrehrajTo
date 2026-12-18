@@ -4,6 +4,12 @@
 
 ## Vydané verze
 
+### [v1.26.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.25.0...v1.26.0) · 2026-12-18
+
+- Z posteru se v dětském režimu hledá nejdřív český název, v dospělém anglický. Pokud se film nenajde, aplikace zkusí druhý název a zapamatuje si, pod kterým byl dostupný.
+- Kvalita se při fokusu ukazuje přímo v pravém horním rohu posteru před hodnocením. Oba štítky mají stejný styl.
+- Ve vánoční scéně je větší sněhulák a pod ozdobeným stromem dva malé dárky podle Ballness.
+
 ### [v1.25.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.24.0...v1.25.0) · 2026-12-18
 
 - Tlačítko s lupou vlevo od hledání přepne český a anglický název filmu. Zpět vrací na původní poster i po několika přepnutích.

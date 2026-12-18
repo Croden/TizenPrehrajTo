@@ -38,12 +38,21 @@ test('výsledky aktualizují dostupnost podle ID, detail odmítne krátké video
   await expect(page.locator('.pt-reco-card:focus .pt-reco-badge--ribbon')).toHaveText('Bez dabingu');
   const card = page.locator('.pt-reco-card:focus');
   await expect(card.locator('.pt-reco-info')).toHaveCount(0);
-  const quality = card.locator('.pt-reco-quality');
+  const quality = card.locator('.pt-reco-poster .pt-reco-quality');
   await expect(quality).toHaveText('FHD');
   const box = await quality.boundingBox();
   const rating = await card.locator('.pt-reco-rating').boundingBox();
   expect(box.x + box.width).toBeLessThan(rating.x);
   expect(box.y).toBe(rating.y);
+  const poster = await card.locator('.pt-reco-poster').boundingBox();
+  expect(rating.x + rating.width).toBeCloseTo(poster.x + poster.width - 6, 0);
+  expect(box.y).toBeCloseTo(poster.y + 6, 0);
+  expect(box.x).toBeGreaterThan(poster.x + poster.width / 2);
+  for (const selector of ['.pt-reco-quality', '.pt-reco-rating']) {
+    await expect(card.locator(selector)).toHaveCSS('color', 'rgb(255, 180, 0)');
+    await expect(card.locator(selector)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.75)');
+  }
+  await expect(page.locator('.pt-reco-quality:visible')).toHaveCount(1);
   if (process.env.SHOT) await card.screenshot({animations: 'disabled', path: require('path').join(process.env.SHOT, 'quality.png')});
   await page.locator('#pt-profile-switch').click();
   await rowsReady(page);

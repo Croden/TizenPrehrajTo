@@ -1,4 +1,4 @@
-import { ballArt, giftsArt, penguinArt, sledArt, snowmanArt, treeArt } from './winterArt';
+import { ballArt, giftArt, penguinArt, sledArt, snowmanArt, treeArt } from './winterArt';
 
 // Malůvky pod postery vánoční řady. Výšku drží ve shodě seasonal.css.
 const XMAS_H = 104;
@@ -176,8 +176,9 @@ function buildXmasScene(decor: HTMLElement, w: number) {
     decor.appendChild(xmasSprite('pt-xmas-sway', treeArt(width, height, decorated),
       x, width, height, 3, i * 0.7 + 0.1));
   }
-  decor.appendChild(xmasSprite('pt-xmas-gifts', giftsArt, 1218, 60, 40, 2));
-  decor.appendChild(xmasSprite('pt-xmas-snowman', snowmanArt, 1330, 40, 53, 2));
+  decor.appendChild(xmasSprite('pt-xmas-gifts', giftArt(false), 1061, 17, 15, 2));
+  decor.appendChild(xmasSprite('pt-xmas-gifts', giftArt(true), 1123, 14, 20, 2));
+  decor.appendChild(xmasSprite('pt-xmas-snowman', snowmanArt, 1290, 54, 72, 2));
   const actors = document.createElement('div');
   actors.className = 'pt-xmas-actors';
   actors.innerHTML = '<div class="pt-xmas-penguin">' + penguinArt + '</div>' +

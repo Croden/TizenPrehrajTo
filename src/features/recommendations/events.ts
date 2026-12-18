@@ -1,3 +1,6 @@
+import { adultMode } from '../../core/profile';
+import { knownEnglish, resolveEnglish } from '../../services/movieTitles';
+import { searchTarget } from '../../services/availabilityCache';
 import { AVAIL_DWELL_MS, prioritizeAvailability, refreshAvailability } from '../../services/availability';
 import { showRecoBackdrop } from '../backdrop';
 import { saveSearchContext } from '../search/context';
@@ -12,6 +15,7 @@ function cardFor(event: Event) {
 export function bindRowEvents(strip: Strip) {
   let background: number;
   let dwell: number;
+  let opening = 0;
   strip.addEventListener('focus', event => {
     const card = cardFor(event);
     if (!card) return;
@@ -27,6 +31,7 @@ export function bindRowEvents(strip: Strip) {
     }, AVAIL_DWELL_MS);
   }, true);
   strip.addEventListener('blur', () => {
+    opening++;
     clearTimeout(background);
     clearTimeout(dwell);
   }, true);
@@ -34,10 +39,20 @@ export function bindRowEvents(strip: Strip) {
     const card = cardFor(event);
     if (!card) return;
     event.preventDefault();
-    saveRecoPos(card);
-    saveSearchContext(card.__ptMovie);
-    const input = document.querySelector<HTMLInputElement>('input.video-search-phrase');
-    if (input) input.value = card.__ptMovie.title;
-    location.href = card.href;
+    const movie = card.__ptMovie;
+    const adult = adultMode;
+    const token = ++opening;
+    const open = (english?: string) => {
+      if (token !== opening || movie !== card.__ptMovie || adult !== adultMode || !document.body.contains(card)) return;
+      const query = searchTarget(movie, english);
+      saveRecoPos(card);
+      saveSearchContext(movie, query, english, true);
+      const input = document.querySelector<HTMLInputElement>('input.video-search-phrase');
+      if (input) input.value = query;
+      location.href = '/hledej/' + encodeURIComponent(query);
+    };
+    const english = knownEnglish(movie);
+    if (adult && english === undefined) resolveEnglish(movie).then(open, () => open());
+    else open(english);
   });
 }

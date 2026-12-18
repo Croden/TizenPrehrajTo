@@ -73,6 +73,7 @@ export interface Choice {
 }
 
 export interface Availability {
+  query?: string;
   n: number;
   d: number;
   cz?: number;

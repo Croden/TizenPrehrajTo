@@ -2,6 +2,7 @@ import { renderHistory } from '../features/favorites/history';
 import { alignPagination, alignPremiumToSearch, moveTimeFilters, placeFavorites, tidyAccountBar, tidyFavoritesLayout } from '../features/layout';
 import { recoRestoring } from '../features/recommendations/index';
 import { injectBestPick, syncBestHeart } from '../features/search/best';
+import { tryAlternateSearch } from '../features/search/language';
 import { movieInfoStep } from '../features/search/movie';
 import { firstVideoLink } from './dom';
 import { focusEl } from './navigation';
@@ -115,7 +116,11 @@ function handleBlockedSearch() {
 
 function revealPage(type: string) {
   tidyAccountBar();
-  if (type === 'search') { injectBestPick(); handleBlockedSearch(); }
+  if (type === 'search') {
+    injectBestPick();
+    handleBlockedSearch();
+    tryAlternateSearch();
+  }
   // fokus ještě před odhalením, ať se nezvýrazní až dodatečně
   if (document.querySelector('input.video-search-phrase')) autofocusOnce(type);
   document.body.classList.add('pt-ready');

@@ -14,6 +14,7 @@ Aplikace rozšiřuje existující web prehrajto.cz. Hostitelská stránka dodáv
 | Řada Pro vás | [výběr filmů](../src/domain/personal.ts), [dotazy TMDB](../src/services/personal.ts), [historie](../src/features/favorites/history.ts) | personal, unit/personal |
 | Výběr titulu, verze a parsování titulků | [domain](../src/domain/) | unit/domain, unit/detection |
 | Hledání a práce s oblíbenými | [search](../src/features/search/), [favorites](../src/features/favorites/) | movie, bestfav, badges, personal |
+| Názvy a dostupnost filmu | [movieTitles.ts](../src/services/movieTitles.ts), [availability.ts](../src/services/availability.ts), [availabilityCache.ts](../src/services/availabilityCache.ts) | bilingual, detection, badges, scrape |
 | Síť, fronty, cache | [services](../src/services/), [storage.ts](../src/core/storage.ts) | scrape, badges, unit/storage |
 | Přehrávač, zvuk a titulky | [player](../src/features/player/) | remote, subs, detection, webos |
 | Styly obrazovek | [styles](../src/styles/) | ui, movie, season |
