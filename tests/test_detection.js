@@ -36,7 +36,15 @@ test('výsledky aktualizují dostupnost podle ID, detail odmítne krátké video
   await page.goBack();
   await rowsReady(page);
   await expect(page.locator('.pt-reco-card:focus .pt-reco-badge--ribbon')).toHaveText('Bez dabingu');
-  await expect(page.locator('.pt-reco-card:focus .pt-reco-info')).toContainText('CZ TIT');
+  const card = page.locator('.pt-reco-card:focus');
+  await expect(card.locator('.pt-reco-info')).toHaveCount(0);
+  const quality = card.locator('.pt-reco-quality');
+  await expect(quality).toHaveText('FHD');
+  const box = await quality.boundingBox();
+  const rating = await card.locator('.pt-reco-rating').boundingBox();
+  expect(box.x + box.width).toBeLessThan(rating.x);
+  expect(box.y).toBe(rating.y);
+  if (process.env.SHOT) await card.screenshot({animations: 'disabled', path: require('path').join(process.env.SHOT, 'quality.png')});
   await page.locator('#pt-profile-switch').click();
   await rowsReady(page);
   await expect(page.locator('.pt-reco-card').first().locator('.pt-reco-badge--ribbon')).toHaveCount(0);

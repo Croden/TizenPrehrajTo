@@ -21,6 +21,10 @@ function catalog(url) {
       [{ media_type: 'tv', name: match.title, first_air_date: match.release_date, backdrop_path: match.backdrop_path }] :
       [{ ...match, media_type: 'movie' }] };
   }
+  if (pathname.endsWith('/recommendations')) {
+    const seed = Number(pathname.split('/')[3]);
+    return { total_pages: 1, results: Array.from({length: 10}, (_, i) => ({...movie(seed * 100 + 10 + i), genre_ids:[16]})) };
+  }
   if (pathname.startsWith('/3/movie/')) {
     return { ...movie(Number(pathname.split('/').pop())), runtime: 93, genres: [{ name: 'Komedie' }],
       overview: 'Příběh o přátelství a odvaze, který se odehrává v pohádkovém království.',

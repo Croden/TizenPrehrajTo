@@ -9,7 +9,7 @@ function createTmdbClient() {
   const key = parseEnv(fs.readFileSync(file, 'utf8')).TMDB_API_KEY;
   if (!key) return null;
   return async function query(route, params) {
-    if (!/^\/3\/(discover\/movie|trending\/movie\/week|search\/(movie|multi)|movie\/\d+)$/.test(route)) {
+    if (!/^\/3\/(discover\/movie|trending\/movie\/week|search\/(movie|multi)|movie\/\d+(?:\/recommendations)?)$/.test(route)) {
       return { status: 404, body: '{}' };
     }
     const url = new URL(route, 'https://api.themoviedb.org');

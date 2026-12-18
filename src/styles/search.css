@@ -142,3 +142,51 @@ body .header input.video-search-phrase.pt-profile-input {
   border-color: #fff;
   box-shadow: 0 0 0 3px #fff;
 }
+
+.header .pt-language-bar {
+  padding-left: 112px !important;
+}
+
+body .header input.video-search-phrase.pt-profile-input.pt-language-input {
+  width: calc(100% - 278px) !important;
+}
+
+#pt-language-switch {
+  display: inline-flex;
+  position: relative;
+  z-index: 101;
+  box-sizing: border-box;
+  vertical-align: middle;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 50px;
+  margin: 0 16px 0 0;
+  padding: 0;
+  border: 2px solid #838383;
+  border-radius: 25px;
+  background: #2e2e2e;
+  color: #fff;
+  font-size: 19px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.pt-language-bar > #pt-language-switch {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  margin: -25px 0 0;
+}
+
+#pt-language-switch svg {
+  margin-right: 8px;
+}
+
+#pt-language-switch:hover,
+#pt-language-switch:focus {
+  background: #ffb400;
+  border-color: #ffb400;
+  color: #121212;
+  outline: none;
+}

@@ -1,4 +1,4 @@
-import { ballArt, giftsArt, penguinArt, sledArt, snowmanArt } from './winterArt';
+import { ballArt, giftsArt, penguinArt, sledArt, snowmanArt, treeArt } from './winterArt';
 
 // Malůvky pod postery vánoční řady. Výšku drží ve shodě seasonal.css.
 const XMAS_H = 104;
@@ -23,34 +23,6 @@ function xmasHillPath(fn: (x: number) => number, w: number) {
 
 function svgWrap(viewBox: string, w: number, h: number, body: string) {
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + viewBox + '" width="' + w + '" height="' + h + '">' + body + '</svg>';
-}
-
-function inkUnderlay(d: string) {
-  return '<path d="' + d + '" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>';
-}
-
-function inkShape(d: string, fill: string) {
-  return '<path d="' + d + '" fill="' + fill + '" stroke="#222" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
-}
-
-// stromeček: zelená patra s vlnitým lemem, sníh na špičce; hvězdu
-// a ozdoby má jen jeden (star)
-function xmasTreeSvg(w: number, star: boolean) {
-  const trunk = 'M26 66H34V76H26Z';
-  const l1 = 'M30 34L5 66Q11 71 17.5 66Q24 71 30 66Q36 71 42.5 66Q49 71 55 66Z';
-  const l2 = 'M30 20L10 48Q16.5 53 23 48Q30 53 37 48Q43.5 53 50 48Z';
-  const l3 = 'M30 6L15 30Q22.5 35 30 30Q37.5 35 45 30Z';
-  const starD = 'M30 -6l2.5 5.2 5.7.7-4.2 4 1 5.7-5-2.7-5 2.7 1-5.7-4.2-4 5.7-.7z';
-  function ball(cx: number, cy: number, fill: string) {
-    return '<circle cx="' + cx + '" cy="' + cy + '" r="2.6" fill="' + fill + '" stroke="#222" stroke-width="1.2"/>';
-  }
-  return svgWrap('-3 -10 66 90', w, Math.round(w * 1.4),
-    inkUnderlay(trunk + l1 + l2 + l3 + (star ? starD : '')) +
-    inkShape(trunk, '#8a5a2b') + inkShape(l1, '#1f9a4d') + inkShape(l2, '#2bb35e') + inkShape(l3, '#3fcf75') +
-    inkShape('M30 6L23 17Q26.5 21 30 17Q33.5 21 37 17Z', '#fff') +
-    (star ? ball(20, 60, '#e02b2b') + ball(40, 59, '#ffb400') + ball(30, 56, '#5cc8ff') +
-      ball(23, 43, '#ffb400') + ball(37, 42, '#e02b2b') + ball(30, 26, '#ffb400') +
-      inkShape(starD, '#ffb400') : ''));
 }
 
 // prvek stojící na předním kopci v bodě x (sink = o kolik zapadá do sněhu)
@@ -195,15 +167,17 @@ function buildXmasScene(decor: HTMLElement, w: number) {
   decor.innerHTML = svgWrap('0 0 ' + w + ' ' + XMAS_H, w, XMAS_H,
     '<path d="' + xmasHillPath(xmasBackHill, w) + '" fill="#fff" opacity="0.35"/>' +
     '<path d="' + xmasHillPath(xmasGround, w) + '" fill="#fff"/>');
-  const trees = [[92, 56], [158, 34], [372, 46], [1092, 58], [1156, 36], [1486, 48], [1700, 38], [1890, 52]];
+  const trees = [[92, 82], [158, 61], [372, 69], [1092, 88], [1156, 60], [1486, 74], [1700, 62], [1890, 76]];
   for (let i = 0; i < trees.length; i++) {
-    if (trees[i][0] > w) continue;
-    // všechny se pohupují (každý jinak posunutý), hvězdu a ozdoby má jen ten největší
-    decor.appendChild(xmasSprite('pt-xmas-sway', xmasTreeSvg(trees[i][1], i === 3),
-      trees[i][0], trees[i][1], Math.round(trees[i][1] * 1.4), 5, i * 0.7 + 0.1));
+    const [x, height] = trees[i];
+    if (x > w) continue;
+    const decorated = i === 3;
+    const width = Math.round(height * 150 / (decorated ? 220 : 196));
+    decor.appendChild(xmasSprite('pt-xmas-sway', treeArt(width, height, decorated),
+      x, width, height, 3, i * 0.7 + 0.1));
   }
   decor.appendChild(xmasSprite('pt-xmas-gifts', giftsArt, 1218, 60, 40, 2));
-  decor.appendChild(xmasSprite('pt-xmas-snowman', snowmanArt, 1330, 72, 96, 2));
+  decor.appendChild(xmasSprite('pt-xmas-snowman', snowmanArt, 1330, 40, 53, 2));
   const actors = document.createElement('div');
   actors.className = 'pt-xmas-actors';
   actors.innerHTML = '<div class="pt-xmas-penguin">' + penguinArt + '</div>' +

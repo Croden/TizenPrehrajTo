@@ -91,7 +91,7 @@ function hideEmptyHeaderBoxes() {
     if (el.style.display === 'none') continue;
     if (input && (el === input || el.contains(input) || input.contains(el))) continue;
     if (switchRow && (el.contains(switchRow) || switchRow.contains(el))) continue;
-    if (el.closest('#pt-suggest, #pt-profile-switch')) continue;
+    if (el.closest('#pt-suggest, #pt-profile-switch, #pt-language-switch')) continue;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     const cs = getComputedStyle(el);

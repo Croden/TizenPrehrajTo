@@ -4,6 +4,13 @@
 
 ## Vydané verze
 
+### [v1.25.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.24.0...v1.25.0) · 2026-12-18
+
+- Tlačítko s lupou vlevo od hledání přepne český a anglický název filmu. Zpět vrací na původní poster i po několika přepnutích.
+- Místo spodního pruhu ukazuje vybraný poster krátký štítek kvality vedle hodnocení.
+- Řada Pro vás pod novinkami kombinuje tipy podle posledních přehrávaných a oblíbených filmů. Na konci první stránky je v dětském režimu Náhodný tip, v dospělém Horory.
+- Ve vánoční scéně je menší sněhulák a zasněžené stromy s hvězdou podle Ballness.
+
 ### [v1.24.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.23.0...v1.24.0) · 2026-12-18
 
 - Vyhledávání a doporučení rozlišují rok, pokračování, jiné názvy filmu, stopáž, jazyk zvuku a titulků. Při výběru verze zohledňují kvalitu i opakované problémy s přehráváním na dané TV.

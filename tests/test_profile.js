@@ -32,6 +32,8 @@ test('Přepínání režimu ovladačem, opětovné načtení a hledání', async
   const modeBox = await mode.boundingBox();
   expect(modeBox.x).toBeGreaterThan(fieldBox.x + fieldBox.width);
   expect(modeBox.y).toBe(fieldBox.y);
+  await expect(titles.nth(3)).toHaveText('Pro vás');
+  await expect(titles.nth(7)).toHaveText('Náhodný tip');
   await expect(titles.nth(1)).toHaveText('Animované');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
@@ -50,7 +52,8 @@ test('Přepínání režimu ovladačem, opětovné načtení a hledání', async
   await expect(mode).toBeFocused();
   await expect(mode).toHaveAttribute('aria-checked', 'true');
   await expect(titles).toHaveCount(16);
-  await expect(titles.filter({hasText: 'Horory'})).toHaveCount(1);
+  await expect(titles.nth(3)).toHaveText('Pro vás');
+  await expect(titles.nth(7)).toHaveText('Horory');
   await expect(page.locator('.pt-reco-decor')).toHaveCount(1);
   await page.keyboard.press('ArrowLeft');
   await expect(search).toBeFocused();

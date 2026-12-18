@@ -5,6 +5,9 @@ import { firstVideoLink } from '../../core/dom';
 import { focusEl } from '../../core/navigation';
 import { RECO_INSTANT, scrollStripToCard, scrollWindowToCard, smoothScrollWindowTo } from '../../core/scroll';
 import { cancelAvailabilityQueue, loadTrending, trackAvailability } from '../../services/availability';
+import { personalPage } from '../../services/personal';
+import { watchedFilms } from '../../domain/personal';
+import { readHistory } from '../favorites/history';
 import { loadFavorites } from '../../services/favorites';
 import { TMDB_LS_KEY, decryptTmdbKey, getTmdbKey, tmdbFetch } from '../../services/tmdb';
 import { hideRecoBackdrop } from '../backdrop';
@@ -205,6 +208,7 @@ function buildRecoRows(box: HTMLElement, restore?: Position, focusFirst = true) 
         : (cfg.shuffle ? Math.floor(Math.random() * cfg.shuffle) : 0);
       const state: Row = {
         cfg: cfg,
+        personal: cfg.personal ? restore?.personal || { watched: watchedFilms(readHistory()) } : undefined,
         page: 0,
         base: base,
         totalPages: 1,
@@ -346,7 +350,10 @@ function loadRecoPage(state: Row) {
   if (state.loading || (state.page > 0 && state.base + state.page >= state.totalPages)) return;
   state.loading = true;
   const wanted = state.base + state.page + 1;
-  tmdbFetch(state.cfg, wanted)
+  const request = state.personal
+    ? personalPage(state.personal, state.cfg, wanted, !state.page, adultMode)
+    : tmdbFetch(state.cfg, wanted);
+  request
     .then(function (data) {
       if (recoState.indexOf(state) === -1) return;
       state.loading = false;

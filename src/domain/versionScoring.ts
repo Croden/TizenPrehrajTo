@@ -78,8 +78,7 @@ export function summarizeVersions(items: Video[], m: Movie, penalty?: (info: Vid
       const score = scoreVersion(item, !!mode, info) - cost;
       if (score <= top[mode]) continue;
       top[mode] = score;
-      const detail = [info.resolution, info.cz ? 'CZ' : info.sk ? 'SK' : info.en ? 'EN' : '',
-        info.czSub ? 'CZ TIT' : info.skSub ? 'SK TIT' : ''].filter(Boolean).join(' · ');
+      const detail = info.source === 'CAM' ? 'KINO' : info.resolution;
       summary[mode ? 'adult' : 'kids'] = { href: /^\/[^/]/.test(href) ? href.slice(0, 250) : '', detail };
     }
   }
@@ -103,4 +102,17 @@ export function warningFor(s: Omit<Availability, 't'>, adult: boolean) {
 export function evaluateVersions(items: Video[], m: Movie) {
   const { n, d } = summarizeVersions(items, m);
   return { n, d };
+}
+
+// V dřívějších záznamech za rozlišením následují jazyky a titulky.
+export function posterQuality(detail?: string, low?: boolean) {
+  if (low) return 'KINO';
+  switch ((detail || '').split(' · ')[0]) {
+    case 'KINO': return 'KINO';
+    case '4K': return '4K';
+    case '1080p': return 'FHD';
+    case '720p': return 'HD';
+    case '480p': return 'SD';
+    default: return '';
+  }
 }

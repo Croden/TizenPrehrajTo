@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
 import { cleanMovieQuery, isSeriesEpisode, videoTitleQuery } from '../../src/domain/titleParser';
-import { isMovieVersion, isFavoriteVersion, scoreVersion, summarizeVersions, warningFor } from '../../src/domain/versionScoring';
+import { posterQuality, isMovieVersion, isFavoriteVersion, scoreVersion, summarizeVersions, warningFor } from '../../src/domain/versionScoring';
 import { describeVideo } from '../../src/domain/videoInfo';
 import { parseSearchResults } from '../../src/services/prehrajto';
 
@@ -103,4 +103,13 @@ it.each(['CZ titulky SK dabing','CZtit ENG dab','SK dab CZ titulky'])('nezaměň
 });
 it('když známe označení originálu a přepínatelných titulků, vybere se originál', () => {
   expect(describeVideo(v('Kino Original EN CZ tit vypínatelné'))).toMatchObject({original:true, czSub:true, subtitles:'soft'});
+});
+
+it.each([['1080p · CZ · SK TIT','FHD'],['720p','HD'],['4K','4K'],['KINO','KINO'],['CZ TIT',''],['','']])(
+  'z údajů %s nechá na posteru jen rozlišení', (detail, label) => expect(posterQuality(detail)).toBe(label)
+);
+it('kino má přednost před údajným rozlišením', () => {
+  const versions = summarizeVersions([v('Ostrov 2019 1080p CAM CZ')], movie);
+  expect(versions.kids?.detail).toBe('KINO');
+  expect(posterQuality('1080p · CZ', true)).toBe('KINO');
 });

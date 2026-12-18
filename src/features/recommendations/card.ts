@@ -19,8 +19,9 @@ export function toPoster(movie: TmdbResult, wide: boolean): Poster {
 
 function createCard(): Card {
   const card = document.createElement('a') as Card;
-  card.innerHTML = '<span class="pt-reco-poster"><img alt=""><span class="pt-reco-fav"></span><span class="pt-reco-info"></span></span>' +
-    '<span class="pt-reco-title"></span><span class="pt-reco-year"></span><span class="pt-reco-rating"></span>';
+  card.innerHTML = '<span class="pt-reco-poster"><img alt=""><span class="pt-reco-fav"></span></span>' +
+    '<span class="pt-reco-title"></span><span class="pt-reco-year"></span>' +
+    '<span class="pt-reco-meta"><span class="pt-reco-quality"></span><span class="pt-reco-rating"></span></span>';
   const heart = card.querySelector('.pt-reco-fav')!;
   heart.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">' +
     '<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09' +
@@ -32,7 +33,7 @@ export function bindCard(row: Row, index: number, reusable?: Card): Card {
   const card = reusable || createCard();
   const movie = row.movies[index];
   if (reusable) {
-    card.querySelector('.pt-reco-info')!.textContent = '';
+    card.querySelector('.pt-reco-quality')!.textContent = '';
     const stale = card.querySelectorAll('.pt-reco-pills, .pt-reco-badge, .pt-reco-dot');
     for (let i = 0; i < stale.length; i++) stale[i].remove();
     card.querySelector('img')!.removeAttribute('src');

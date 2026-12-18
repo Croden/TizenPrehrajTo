@@ -56,7 +56,7 @@ function sprig(x: number, y: number, color: string) {
 }
 
 export const snowmanArt = `
-<svg viewBox="0 0 242 322" width="72" height="96" stroke="#000" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+<svg viewBox="0 0 242 322" width="40" height="53" stroke="#000" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
   <path d="M89 158L50 144L43 127L37 127L41 143L28 140L15 127L10 129L18 140L4 139L5 145L28 148L58 159L89 168Z
     M160 155L208 135L224 125L231 115L236 118L229 130L219 138L230 146L225 151L210 142L162 165Z" fill="#7a4f2b"/>
   <path d="M121 186C157 185 183 211 184 249Q186 277 166 296Q144 316 120 316Q97 314 75 295Q52 276 54 249C54 214 82 186 121 186Z" fill="#fff"/>
@@ -95,3 +95,39 @@ export const giftsArt = `
     <path d="M40 18H45V37H40ZM42 18Q29 18 34 12Q39 9 42 18Q47 8 51 12Q55 18 42 18Z" fill="#ffdf91"/>
   </g>
 </svg>`;
+
+// Patra z tierPath v Ballness, sníh na větvích zjednodušený pro výšku 60–88 px.
+// Hvězda má stejný obrys jako sběratelská hvězda z render/star.ts.
+const decorations = `
+  <path fill="none" stroke-width="6" d="M25 173Q76 187 124 163M38 135Q77 145 113 128M53 102Q77 111 103 96"/>
+  <path fill="none" stroke="#f6e7a1" stroke-width="3" d="M25 173Q76 187 124 163M38 135Q77 145 113 128M53 102Q77 111 103 96"/>
+  <circle cx="33" cy="187" r="5" fill="#e2413a"/>
+  <circle cx="70" cy="190" r="5.5" fill="#f4c531"/>
+  <circle cx="120" cy="179" r="5" fill="#3d8fe0"/>
+  <circle cx="50" cy="150" r="5" fill="#e2413a"/>
+  <circle cx="95" cy="150" r="5" fill="#f08a2c"/>
+  <circle cx="67" cy="116" r="5" fill="#e2413a"/>
+  <circle cx="100" cy="113" r="4.5" fill="#f4c531"/>
+  <circle cx="72" cy="82" r="4.5" fill="#3d8fe0"/>
+  <circle cx="85" cy="61" r="4" fill="#e2413a"/>
+  <path fill="#ffd53d" stroke-width="3" d="M76 2Q73 8 71 14Q65 14 59 15Q63 21 67 26Q66 33 66 40Q72 37 78 32Q83 36 89 39Q89 32 88 26Q93 21 97 15Q90 14 84 14Q80 8 76 2Z"/>
+  <path fill="#e9a41c" stroke="none" d="M68 37L78 30L86 34L85 24L94 17L86 26L87 36L78 30.5Z"/>`;
+
+export function treeArt(width: number, height: number, decorated: boolean) {
+  return `<svg viewBox="${decorated ? '0 0 150 220' : '0 24 150 196'}" width="${width}" height="${height}" stroke="#000" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round">
+  <path fill="#6d4526" d="M66 218L69 180H83L85 218Z"/>
+  <path fill="#2f8a4c" d="M70 128Q40 162 10 188Q20 200 28 199Q36 192 43 190Q53 198 61 197Q70 192 77 190Q87 198 95 197Q103 192 110 191Q120 198 128 197Q137 192 144 186Q110 159 84 128Z"/>
+  <path fill="#236b3b" stroke="none" d="M13 188Q78 164 141 186L128 195L110 189L95 195L77 188L61 195L43 188L28 197Z"/>
+  <path fill="#fff" d="M48 149Q30 165 18 180Q25 184 35 174Q38 169 44 175Q46 161 51 164Q57 165 48 149ZM101 145Q112 154 118 164Q112 170 107 160Q104 165 100 158Q90 164 101 145ZM130 173Q137 177 140 183Q126 188 130 173Z"/>
+  <path fill="#2f8a4c" d="M65 95Q45 127 19 151Q29 159 36 159Q42 154 48 154Q55 163 62 162Q69 155 74 153Q82 159 89 159Q95 154 101 152Q108 162 115 161Q122 155 127 149Q101 124 83 95Z"/>
+  <path fill="#236b3b" stroke="none" d="M22 151Q74 130 124 149L115 159L101 150L89 157L74 151L62 160L48 152L36 157Z"/>
+  <path fill="#fff" d="M47 118Q39 126 36 133Q44 142 47 129Q58 135 47 118ZM98 114Q113 129 122 144Q117 147 111 140Q105 145 102 133Q94 137 93 128Q92 124 98 114Z"/>
+  <path fill="#2f8a4c" d="M66 65Q55 95 34 117Q45 128 52 127Q58 121 64 119Q72 126 78 125Q85 120 90 119Q98 125 105 125Q112 120 117 115Q97 92 88 65Z"/>
+  <path fill="#236b3b" stroke="none" d="M37 117Q75 97 114 115L105 123L90 117L78 123L64 117L52 125Z"/>
+  <path fill="#fff" d="M55 86Q44 100 37 113Q43 118 48 106Q55 113 56 98Q70 101 55 86ZM99 87Q104 94 106 101Q96 105 94 95Z"/>
+  <path fill="#2f8a4c" d="M76 29Q63 62 46 87Q56 97 60 96Q65 91 69 87Q74 97 78 96Q83 91 87 90Q92 97 96 96Q101 91 105 85Q91 59 79 29Z"/>
+  <path fill="#236b3b" stroke="none" d="M49 87Q79 67 102 85L96 94L87 88L78 94L69 85L60 94Z"/>
+  <path fill="#fff" d="M61 59Q56 66 54 73Q71 74 61 59ZM89 48Q97 65 102 80Q95 79 94 70Q88 73 86 60Q77 59 89 48Z"/>
+  ${decorated ? decorations : ''}
+</svg>`;
+}

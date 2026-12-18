@@ -1,4 +1,4 @@
-import type { Movie, RowConfig } from '../../domain/types';
+import type { Movie, RowConfig, PersonalSelection } from '../../domain/types';
 
 export interface Poster extends Movie {
   cover: string;
@@ -14,6 +14,7 @@ export interface Strip extends HTMLDivElement {
 }
 export interface Row {
   cfg: RowConfig;
+  personal?: PersonalSelection;
   strip: Strip;
   movies: Poster[];
   views: Record<number, Card>;

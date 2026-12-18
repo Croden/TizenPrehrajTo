@@ -12,7 +12,7 @@ Při spuštění na oblíbených se otevřou Doporučení. `pt-launched` v sessi
 
 Z konce vyhledávacího pole vede šipka doprava na přepínač. OK mění režim, doleva nebo Zpět vrací fokus do pole. Svislá navigace přepínač přeskakuje. Volba se ukládá do `tizenprehrajto.profile` v localStorage jako `kids` nebo `adult`. Bez uložené volby se použije dětský režim s původními řadami.
 
-Režim pro dospělé nabízí mimo jiné sci-fi, horory, krimi, thrillery a dramata. Oba režimy mají dvě skupiny po osmi řadách a sezónní vánoční scénu. Změna hned obnoví nabídku nebo výběr nejlepší verze. Když se režim změnil během hledání, návrat do doporučení otevře první řadu. Režimy upravují doporučení a jazykovou preferenci. Dětský režim nezamyká obsah webu ani nefiltruje věkovou přístupnost.
+Režim pro dospělé nabízí mimo jiné sci-fi, horory, krimi a thrillery. Oba režimy mají dvě skupiny po osmi řadách a sezónní vánoční scénu. Změna hned obnoví nabídku nebo výběr nejlepší verze. Když se režim změnil během hledání, návrat do doporučení otevře první řadu. Režimy upravují doporučení a jazykovou preferenci. Dětský režim nezamyká obsah webu ani nefiltruje věkovou přístupnost.
 
 ## Doporučení od 1.13.0
 
@@ -23,11 +23,19 @@ Režim pro dospělé nabízí mimo jiné sci-fi, horory, krimi, thrillery a dram
 - Enter uloží skupinu, řadu, index filmu a náhodné začátky všech řad do `tizenprehrajto.recoPos` na šest hodin. Do `pt-search-ctx` v sessionStorage uloží film pro hledání na 30 minut. Otevře adresu `/hledej/<title>`.
 - Zpět z hledání obnoví pozici při navigaci `back_forward` a ihned ji spotřebuje. Běžné načtení ji smaže. Ruční otevření přes přepínač vždy vrátí první kartu. Zpět z doporučení přejde na původní stránku.
 
+### Pro vás od 1.25.0
+
+Čtvrtá řada v obou režimech následuje po Nově ke zhlédnutí. Osmá je v dětském režimu Náhodný tip a v dospělém Horory.
+
+[Výběr filmů](../src/services/personal.ts) použije dva poslední různé filmy z historie aktivního režimu a jeden další z oblíbených účtu. Nové záznamy historie obsahují při známé shodě ID filmu z TMDB. Starší položky dohledává podle očištěného názvu a roku. Výsledky dohledání uchovává sedm dní v `tizenprehrajto.movieIds` do limitu 60 položek. Pro sestavení řady se nestahují další výpisy z prehrajto.cz.
+
+Na první stránce se [střídají](../src/domain/personal.ts) podobné filmy z TMDB s populárními, dobře hodnocenými tituly. Ty doplní i další stránky a celou řadu při prázdné historii a oblíbených. Na podobné filmy čeká řada nejvýše 1,8 sekundy. Vynechá duplicity a rozpoznané filmy z posledních 20 přehrávaných videí. V dětském režimu platí stejný výběr žánrů jako pro Náhodný tip, bez hororů. Při otevření filmu z této řady se s pozicí uloží i první stránka a seznam vynechaných filmů, aby změna historie neposunula fokus při návratu.
+
 ### Vánoce od 1.19.0
 
 Od 15. listopadu do 31. prosince včetně nahradí `RECO_SEASONAL` první řadu Rodinné za Vánoční s klíčovým slovem TMDB 207317. `restyle` dočasně přebarví řadu Nově ke zhlédnutí na šedou. Datum v testu nastavuje `window.__PT_NOW__` v milisekundách.
 
-Od verze 1.20.0 má pás červené pozadí přes celou šířku bez zaoblení. `setupThemeRow` změří vzdálenost od levého okraje až po zobrazení řady a nastaví `.pt-reco-bleed`. Pod postery je zhruba 100 px pro [scénu](../src/features/recommendations/christmas.ts) s výškou 104 px. Kopce a dráhy všech pohybujících se postav vycházejí ze stejné funkce terénu. Stromky se pohupují, pouze jeden má hvězdu a ozdoby. Sněhulák s plzeňským kulichem stojí u dárků.
+Od verze 1.20.0 má pás červené pozadí přes celou šířku bez zaoblení. `setupThemeRow` změří vzdálenost od levého okraje až po zobrazení řady a nastaví `.pt-reco-bleed`. Pod postery je zhruba 100 px pro [scénu](../src/features/recommendations/christmas.ts) s výškou 104 px. Kopce a dráhy všech pohybujících se postav vycházejí ze stejné funkce terénu. Stromky se pohupují, pouze jeden má hvězdu a ozdoby. Čtyřpatrové zasněžené stromy a hvězda vycházejí z Ballness. Stromy měří 60 až 88 px, sněhulák s plzeňským kulichem u dárků 53 px.
 
 [Postavy z Ballness](../src/features/recommendations/winterArt.ts) jsou samostatné vektorové kresby. V 18sekundové smyčce míček sjede na saních do 14 %, ve 22–26 % seskočí, mezi 28 a 83 % se odkutálí zpět do kopce se saněmi na provázku a do 87 % na ně znovu naskočí. Úhel natočení odlesku a stínu určuje délka dráhy dělená poloměrem. Oči zůstávají vzpřímené a sledují směr pohybu. Míček mrkne každých 3,7 s. Tučňák mezi stromky přešlapuje s malými poskoky, po 6,3 s se otočí a každých 4,1 s na 120 ms mrkne.
 
@@ -38,6 +46,8 @@ Animují se pouze transformace a průhlednost na HTML obalech. Sníh v pásu zů
 ### Filmová dlaždice a náhledy
 
 Od 1.16.0 se mezi hledáním a výpisem může zobrazit `#pt-movie` s plakátem, hodnocením, délkou, žánry, popisem, režií, obsazením a pozadím. Výběr z doporučení předává ID filmu pro dotaz na detail včetně údajů o tvůrcích a hercích. Při ručním hledání musí po očištění dotazu souhlasit český nebo původní název. `layoutSettled` čeká na detail jen do limitu odhalení stránky. Šířka `calc(100% - 32px)` zarovnává dlaždici s náhledy.
+
+Od 1.25.0 se vlevo u pole nabízí [přepínač EN nebo CZ](../src/features/search/language.ts), pokud se názvy liší. U anglického originálu použije původní název, jinak načte anglický detail stejného filmu. Z výsledků se šipkou nahoru vybere text v poli. Doleva přejde na jazyk, doprava na režim. Při úpravě dotazu ovládají šipky nejdřív kurzor. OK na jazyku zachová ID filmu, rok i oba názvy v kontextu hledání. Přepnutí nahradí aktuální stránku, takže po libovolném počtu přepnutí stačí jedno Zpět k návratu na poster.
 
 Od 1.17.0 se po 250 ms na videu v oblíbených, sledovaných nebo historii hledá přes `/search/multi` vhodné pozadí. [Zpracování názvů](../src/domain/titleParser.ts) odstraňuje rok, označení dílu a údaje jako jazyk či rozlišení. Potom zkouší dotaz zkrátit nejvýše o dvě slova. Jediné slovo smí zůstat jen po odebrání čísla. Při přesné shodě rozhodne rok a počet hlasů. Nenalezený film pozadí skryje. Cache `tizenprehrajto.tmdbVideo3` drží i neúspěšné výsledky, nejvýše 400 položek. Při změně algoritmu zvyš verzi klíče.
 
@@ -74,7 +84,7 @@ Dostupnost má v `tizenprehrajto.avail5` limit 4 000 položek. Klíčem je `tmdb
 
 Na pozadí se vyhledávají jen dosud neověřené letošní filmy. Přepnutí režimu zruší čekající kontroly předchozí nabídky. Po 300 ms fokusu se zjišťují i starší tituly. Bez preferované verze se při fokusu kontrola opakuje po dni, s ní po 60 dnech. Šedý puntík značí neznámý stav a žlutý probíhající dotaz.
 
-Na vybraném posteru se ukazuje rozlišení a jazyk nejlepší známé verze spolu s počtem výsledků. Pásky upozorňují na nedostupnost, špatnou kvalitu, slovenštinu nebo chybějící češtinu. Dětský režim upozorňuje na chybějící dabing, dospělý na pouhý dabing. Nejistý jazyk kategorické tvrzení potlačí. Štítek „Doporučené“ vyžaduje trend týdne, hodnocení alespoň 7 a preferovaný jazyk podle režimu.
+Na vybraném posteru je před hvězdičkou hodnocení krátký štítek nejlepší známé verze (4K, FHD, HD, SD nebo KINO). Neznámá kvalita se nezobrazuje. Pásky upozorňují na nedostupnost, špatnou kvalitu, slovenštinu nebo chybějící češtinu. Dětský režim upozorňuje na chybějící dabing, dospělý na pouhý dabing. Nejistý jazyk kategorické tvrzení potlačí. Štítek „Doporučené“ vyžaduje trend týdne, hodnocení alespoň 7 a preferovaný jazyk podle režimu.
 
 ## Přehrávání a titulky
 

@@ -10,11 +10,10 @@
 const SEARCH_CTX_KEY = 'pt-search-ctx';
 const SEARCH_CTX_TTL = 30 * 60 * 1000;
 
-export function saveSearchContext(m: import('../../domain/types').Movie) {
-  if (!m) return;
+export function saveSearchContext(m: import('../../domain/types').Movie, query = m.title, english?: string) {
   try {
     sessionStorage.setItem(SEARCH_CTX_KEY, JSON.stringify({
-      id: m.id, title: m.title, orig: m.orig, year: m.year, language: m.language, t: Date.now(),
+      query, english, id: m.id, title: m.title, orig: m.orig, year: m.year, language: m.language, t: Date.now(),
     }));
   } catch (e) {}
 }
@@ -29,6 +28,6 @@ export function readSearchContext() {
   try {
     const c = JSON.parse(sessionStorage.getItem(SEARCH_CTX_KEY) || 'null');
     if (!c || Date.now() - c.t > SEARCH_CTX_TTL) return null;
-    return searchPhrase() === c.title ? c : null;
+    return searchPhrase() === (c.query || c.title) ? c : null;
   } catch (e) { return null; }
 }

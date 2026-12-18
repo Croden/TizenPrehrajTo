@@ -1,7 +1,9 @@
+import { playbackContext } from '../../services/playbackContext';
 import { adultMode } from '../../core/profile';
 
 interface HistoryItem {
   href: string;
+  tmdbId?: number;
   title: string;
   thumb: string;
   t: number;
@@ -15,7 +17,7 @@ function historyKey() {
   return adultMode ? 'tizenprehrajto.history.adult' : 'tizenprehrajto.history';
 }
 
-function readHistory(): HistoryItem[] {
+export function readHistory(): HistoryItem[] {
   try {
     const list = JSON.parse(localStorage.getItem(historyKey()) || '[]');
     return Array.isArray(list) ? list.filter(item => item && typeof item.href === 'string') : [];
@@ -32,6 +34,7 @@ export function followPlayback(video: HTMLVideoElement, notify: (message: string
   const old = readHistory().filter(entry => entry.href === location.pathname)[0];
   const entry: HistoryItem = {
     href: location.pathname,
+    tmdbId: playbackContext()?.id || old?.tmdbId,
     title: (title?.querySelector('span')?.textContent || title?.textContent || document.title || '').replace(/\s+/g, ' ').trim(),
     thumb: document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '',
     t: Date.now(),

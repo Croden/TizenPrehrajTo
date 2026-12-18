@@ -1,3 +1,4 @@
+import { familyGenres } from '../../domain/personal';
 import type { RowConfig } from '../../domain/types';
 
 // ------------------------------------------------------------------
@@ -15,12 +16,18 @@ import type { RowConfig } from '../../domain/types';
 // wide = postery na šířku (backdrop), karta zabere dvě místa.
 const RELEASED = '&with_release_type=4%7C5&release_date.lte=@today';
 const NO_HORROR = '&without_genres=27';
-const FAMILY_GENRES = '10751%7C16%7C14%7C878%7C12'; // rodinné|animované|fantasy|sci-fi|dobrodružné
+const FAMILY_GENRES = familyGenres.join('%7C'); // rodinné|animované|fantasy|sci-fi|dobrodružné
 const NEW_RELEASES: RowConfig = { title: 'Nově ke zhlédnutí', path: '/discover/movie', params: '&with_release_type=4%7C5&release_date.gte=@today-120&release_date.lte=@today&sort_by=popularity.desc&vote_count.gte=30', boxed: true };
 const POPULAR: RowConfig = { title: 'Populární', path: '/discover/movie', params: '&with_release_type=4%7C5&primary_release_date.lte=@today-150&sort_by=popularity.desc&vote_count.gte=500', wide: true };
 const COMEDY: RowConfig = { title: 'Komedie', path: '/discover/movie', params: RELEASED + '&with_genres=35&sort_by=popularity.desc&vote_count.gte=100', shuffle: 10 };
 const TOP_RATED: RowConfig = { title: 'Vysoce hodnocené', path: '/discover/movie', params: '&primary_release_date.gte=1990-01-01&sort_by=vote_average.desc&vote_count.gte=3000', shuffle: 3, wide: true };
 const ACTION: RowConfig = { title: 'Akční', path: '/discover/movie', params: RELEASED + '&with_genres=28&sort_by=popularity.desc&vote_count.gte=100', shuffle: 10 };
+function personal(adult: boolean): RowConfig {
+  const filter = adult ? '' : NO_HORROR + '&with_genres=' + FAMILY_GENRES;
+  return { title: 'Pro vás', personal: true, path: '/discover/movie', shuffle: 5,
+    params: RELEASED + filter + '&sort_by=popularity.desc&vote_average.gte=6.5&vote_count.gte=300' };
+}
+
 // Skupiny po RECO_GROUP_SIZE řadách, v každé stejný rytmus:
 //   2× běžná · zvýrazněná (boxed) · 2× běžná · na šířku (wide) · 2× běžná
 // boxed: true = červený blok, 'yellow' = žlutý (2. skupina se tím odliší),
@@ -32,11 +39,11 @@ const RECO_ROWS: RowConfig[] = [
   { title: 'Rodinné', path: '/discover/movie', params: RELEASED + '&with_genres=10751&sort_by=popularity.desc&vote_count.gte=100', shuffle: 5 },
   { title: 'Animované', path: '/discover/movie', params: RELEASED + '&with_genres=16&sort_by=popularity.desc&vote_count.gte=100', shuffle: 5 },
   NEW_RELEASES,
-  { title: 'Náhodný tip', path: '/discover/movie', params: RELEASED + NO_HORROR + '&with_genres=' + FAMILY_GENRES + '&primary_release_date.gte=1990-01-01&sort_by=popularity.desc&vote_average.gte=7&vote_count.gte=500', shuffle: 40 },
+  personal(false),
   { title: 'Fantasy', path: '/discover/movie', params: RELEASED + NO_HORROR + '&with_genres=14&sort_by=popularity.desc&vote_count.gte=100', shuffle: 8 },
   POPULAR,
   COMEDY,
-  { title: 'Dobrodružné', path: '/discover/movie', params: RELEASED + NO_HORROR + '&with_genres=12&sort_by=popularity.desc&vote_count.gte=100', shuffle: 8 },
+  { title: 'Náhodný tip', path: '/discover/movie', params: RELEASED + NO_HORROR + '&with_genres=' + FAMILY_GENRES + '&primary_release_date.gte=1990-01-01&sort_by=popularity.desc&vote_average.gte=7&vote_count.gte=500', shuffle: 40 },
   // ----- skupina 2 -----
   { title: 'Skryté klenoty', path: '/discover/movie', params: '&with_genres=' + FAMILY_GENRES + '&without_genres=27%2C53&primary_release_date.gte=2000-01-01&primary_release_date.lte=@today-365&sort_by=popularity.desc&vote_average.gte=7.2&vote_count.gte=300&vote_count.lte=3000', shuffle: 15 },
   { title: 'Rodinné komedie', path: '/discover/movie', params: RELEASED + '&with_genres=10751%2C35&sort_by=popularity.desc&vote_count.gte=100', shuffle: 8 },
@@ -55,11 +62,11 @@ const ADULT_ROWS: RowConfig[] = [
   genre('Thrillery', 53),
   genre('Sci-Fi', 878),
   NEW_RELEASES,
-  genre('Horory', 27),
+  personal(true),
   genre('Krimi', 80),
   POPULAR,
   COMEDY,
-  genre('Drama', 18),
+  genre('Horory', 27),
 
   { title: 'Skryté klenoty', path: '/discover/movie', params: '&primary_release_date.gte=2000-01-01&primary_release_date.lte=@today-365&sort_by=popularity.desc&vote_average.gte=7.2&vote_count.gte=300&vote_count.lte=3000', shuffle: 15 },
   genre('Mysteriózní', 9648),

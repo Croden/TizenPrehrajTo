@@ -152,15 +152,15 @@ test('season', async ({ browser }) => {
   await page.evaluate(() => document.getAnimations().forEach((a) => { if (/pt-xmas/.test(a.animationName)) a.play(); }));
   const anim = await page.evaluate(() => {
     const sprites = Array.from(document.querySelectorAll('.pt-xmas-sprite'));
-    const isStar = (p) => p.getAttribute('fill') === '#ffb400' && /^M30 -6/.test(p.getAttribute('d'));
-    const trees = sprites.filter((e) => e.querySelector('path[fill="#1f9a4d"]'));
+    const isStar = (p) => p.getAttribute('fill') === '#ffd53d';
+    const trees = sprites.filter((e) => e.querySelector('path[fill="#2f8a4c"]'));
     const snowman = document.querySelector('.pt-xmas-snowman');
     return { sled: getComputedStyle(document.querySelector('.pt-xmas-sled')).animationIterationCount,
       trees: trees.length, sway: trees.filter((e) => getComputedStyle(e).animationName === 'pt-xmas-sway').length,
       stars: trees.filter((e) => Array.from(e.querySelectorAll('path')).some(isStar)).length,
       balls: trees.filter((e) => e.querySelector('circle')).length,
       faces: trees.filter((e) => e.querySelector('[fill="#0d3b1e"], [stroke="#0d3b1e"]')).length,
-      outlined: trees.filter((e) => e.querySelector('path[stroke="#fff"]') && e.querySelector('path[stroke="#222"]')).length,
+      outlined: trees.filter((e) => !e.querySelector('[stroke="#fff"]') && e.querySelector('[stroke="#000"]') && e.offsetHeight > snowman.offsetHeight).length,
       snowman: snowman ? getComputedStyle(snowman).animationName : null,
       knitHat: !!(snowman && ['#1f5b3d', '#d8b45c', '#c2252f'].every(color => snowman.querySelector('[fill="' + color + '"]'))),
       presents: !!document.querySelector('.pt-xmas-gifts svg') };
@@ -168,7 +168,7 @@ test('season', async ({ browser }) => {
   ok('animace saní běží dokola', anim.sled === 'infinite');
   ok('všechny stromečky se pohupují, sněhulák stojí', anim.trees >= 8 && anim.sway === anim.trees && anim.snowman === 'none', JSON.stringify(anim));
   ok('hvězdu a ozdoby má jen jeden stromeček, žádný nemá obličej', anim.stars === 1 && anim.balls === 1 && anim.faces === 0, JSON.stringify(anim));
-  ok('stromečky s obrysem, plzeňská čepice a dárky', anim.outlined === anim.trees && anim.knitHat && anim.presents, JSON.stringify(anim));
+  ok('vyšší stromy s černým obrysem, plzeňská čepice a dárky', anim.outlined === anim.trees && anim.knitHat && anim.presents, JSON.stringify(anim));
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'season-xmas.png') });
 
   // sníh běží trvale – i když fokus z řady odejde (dolů, na přepínače)

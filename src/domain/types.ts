@@ -21,6 +21,8 @@ export interface TmdbResult {
   poster_path?: string;
   backdrop_path?: string;
   media_type?: string;
+  genre_ids?: number[];
+  adult?: boolean;
   vote_average?: number;
   vote_count?: number;
 }
@@ -42,9 +44,22 @@ export interface RowConfig {
   theme?: string;
   snow?: boolean;
   wide?: boolean;
+  personal?: boolean;
+}
+
+export interface WatchedFilm {
+  id?: number;
+  title: string;
+  year: string | null;
+}
+
+export interface PersonalSelection {
+  watched: WatchedFilm[];
+  firstPage?: { results: TmdbResult[]; total_pages: number };
 }
 
 export interface Position {
+  personal?: PersonalSelection;
   g: number;
   r: number;
   c: number;

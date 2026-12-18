@@ -159,7 +159,8 @@ export function moveFocusRow(dir: number, origin?: Element | null) {
     // I z předvyplněného hledání stačí k přechodu na přepínač jedno stisknutí.
     const input = best.el;
     if (input instanceof HTMLInputElement && input.classList.contains('video-search-phrase') && input.selectionStart !== null) {
-      input.setSelectionRange(input.value.length, input.value.length);
+      if (document.getElementById('pt-language-switch')) input.select();
+      else input.setSelectionRange(input.value.length, input.value.length);
     }
   }
 }

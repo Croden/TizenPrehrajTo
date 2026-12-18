@@ -56,9 +56,13 @@ export function movieDetail(id: number) {
   return tmdbGet<MovieDetail>('/movie/' + id, '&append_to_response=credits,alternative_titles');
 }
 
-function tmdbGet<T>(path: string, params: string): Promise<T> {
+export function englishTitle(id: number) {
+  return tmdbGet<TmdbResult>('/movie/' + id, '', 'en-US').then(d => d.title || '');
+}
+
+function tmdbGet<T>(path: string, params: string, language = 'cs-CZ'): Promise<T> {
   const url = 'https://api.themoviedb.org/3' + path +
-    '?api_key=' + encodeURIComponent(getTmdbKey() || '') + '&language=cs-CZ' + (params || '');
+    '?api_key=' + encodeURIComponent(getTmdbKey() || '') + '&language=' + language + (params || '');
   return fetch(url).then(function (res) {
     if (!res.ok) throw new Error('TMDB ' + res.status);
     return res.json();

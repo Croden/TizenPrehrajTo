@@ -1,3 +1,4 @@
+import { prepareLanguageSwitch } from './language';
 import { rememberOriginalLanguage } from '../../services/playbackContext';
 import type { Movie, MovieDetail } from '../../domain/types';
 import { cleanMovieQuery, normTitle } from '../../domain/titleParser';
@@ -19,6 +20,7 @@ function useMovieDetails(d: MovieDetail) {
   const aliases = (d.alternative_titles?.titles || [])
     .filter(a => /^(CZ|SK|US|GB)$/.test(a.iso_3166_1))
     .map(a => a.title).slice(0, 6);
+  if (ctx?.english) aliases.unshift(ctx.english);
   searchMovie = {
     title: ctx?.title || d.title || searchPhrase(), orig: ctx?.orig || d.original_title || '',
     year: ctx?.year || (d.release_date || '').slice(0, 4), id: d.id, vote: d.vote_average || 0,
@@ -26,6 +28,7 @@ function useMovieDetails(d: MovieDetail) {
   };
   rememberOriginalLanguage(searchMovie);
   renderMovieInfo(d);
+  prepareLanguageSwitch(searchMovie, ctx?.english);
 }
 
 let movieInfoState = 0; // 0 = nezačato, 1 = běží, 2 = hotovo

@@ -24,6 +24,7 @@ export function saveRecoPos(card: import('./state').Card) {
       r: Array.prototype.indexOf.call(groupEl.children, rowEl),
       c: typeof card.__ptIdx === 'number' ? card.__ptIdx : Array.prototype.indexOf.call(strip.children, card),
       adult: adultMode,
+      personal: card.__ptState.personal,
       bases: bases,
       t: Date.now(),
     }));

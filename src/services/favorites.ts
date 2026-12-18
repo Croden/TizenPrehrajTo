@@ -29,6 +29,10 @@ function favLoadCache() {
   return favTitles;
 }
 
+export function favoriteTitles() {
+  return favLoadCache() || [];
+}
+
 function favHrefsLoad() {
   if (favHrefs) return favHrefs;
   try { favHrefs = JSON.parse(localStorage.getItem(FAV_HREF_KEY) || 'null') || null; } catch (e) { favHrefs = null; }

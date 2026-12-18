@@ -19,11 +19,14 @@ export function onKeyDown(e: KeyboardEvent) {
   const dialog = openDialog();
 
   const code = keyOf(e);
-  // Přepínač není v seznamu pro svislou navigaci. Z textu se na něj
-  // přechází až za posledním znakem, výběr a pohyb kurzoru patří poli.
-  if (!dialog && code === KEY.RIGHT && active instanceof HTMLInputElement &&
-      active.classList.contains('video-search-phrase') && !e.shiftKey && active.selectionStart === active.value.length) {
-    const button = document.getElementById('pt-profile-switch');
+  // Z pole po příchodu z výsledků lze rovnou na obě strany.
+  // Při editaci nejdřív dojet kurzorem na okraj textu.
+  if (!dialog && (code === KEY.LEFT || code === KEY.RIGHT) && active instanceof HTMLInputElement &&
+      active.classList.contains('video-search-phrase') && !e.shiftKey) {
+    const all = active.selectionStart === 0 && active.selectionEnd === active.value.length &&
+      document.getElementById('pt-language-switch');
+    const edge = code === KEY.LEFT ? active.selectionEnd === 0 : active.selectionStart === active.value.length;
+    const button = (edge || all) && document.getElementById(code === KEY.LEFT ? 'pt-language-switch' : 'pt-profile-switch');
     if (button) {
       e.preventDefault();
       e.stopPropagation();
@@ -31,13 +34,17 @@ export function onKeyDown(e: KeyboardEvent) {
       return;
     }
   }
-  if (!dialog && active && active.id === 'pt-profile-switch' &&
+  const language = active && active.id === 'pt-language-switch';
+  if (!dialog && active && (language || active.id === 'pt-profile-switch') &&
       (code === KEY.ENTER || code === KEY.BACK || code === KEY.LEFT || code === KEY.RIGHT || code === KEY.UP || code === KEY.DOWN)) {
     e.preventDefault();
     e.stopPropagation();
     const input = document.querySelector('input.video-search-phrase');
     if (code === KEY.ENTER && !e.repeat) active.click();
-    if (code === KEY.LEFT || code === KEY.BACK) focusEl(input);
+    if (code === (language ? KEY.RIGHT : KEY.LEFT) || code === KEY.BACK) {
+      focusEl(input);
+      if (input instanceof HTMLInputElement && document.getElementById('pt-language-switch')) input.select();
+    }
     if (code === KEY.DOWN) moveFocusRow(1, input);
     return;
   }

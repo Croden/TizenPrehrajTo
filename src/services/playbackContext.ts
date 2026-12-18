@@ -4,7 +4,7 @@ import type { Movie } from '../domain/types';
 const KEY = 'pt-playback';
 export function rememberOriginalLanguage(movie: Movie) {
   const language = movie.language;
-  if (!language) return;
+  if (!language && !movie.id) return;
   document.addEventListener('click', event => {
     const target = event.target as Element;
     const link = target.closest<HTMLAnchorElement>('a.video--link');
@@ -12,15 +12,18 @@ export function rememberOriginalLanguage(movie: Movie) {
     const title = link.querySelector('.video__title')?.textContent || link.title;
     if (!matchTitle(title, movie)) return;
     try {
-      sessionStorage.setItem(KEY, JSON.stringify({ path: link.pathname, language, t: Date.now() }));
+      sessionStorage.setItem(KEY, JSON.stringify({ path: link.pathname, id: movie.id, language, t: Date.now() }));
     } catch (e) {}
   }, true);
 }
 
-export function originalLanguage() {
+export function playbackContext(): { id?: number; language?: string } | undefined {
   try {
     const data = JSON.parse(sessionStorage.getItem(KEY) || 'null');
-    if (data && data.path === location.pathname && Date.now() - data.t < 1800000) return data.language;
+    if (data && data.path === location.pathname && Date.now() - data.t < 1800000) return data;
   } catch (e) {}
-  return '';
+}
+
+export function originalLanguage() {
+  return playbackContext()?.language || '';
 }

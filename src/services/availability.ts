@@ -2,7 +2,7 @@ import { adultMode } from '../core/profile';
 import { compatibilityPenalty } from './playbackFeedback';
 import { persistentMap } from '../core/storage';
 import type { Movie, Availability, Video } from '../domain/types';
-import { currentYear, summarizeVersions, warningFor } from '../domain/versionScoring';
+import { currentYear, posterQuality, summarizeVersions, warningFor } from '../domain/versionScoring';
 import { setCardBadge } from '../features/recommendations/badges';
 import { allRecoCards, availKey, forEachAvailCard, type Card } from '../features/recommendations/state';
 import { fetchSearchResults } from './prehrajto';
@@ -84,8 +84,8 @@ function applyAvailability(card: Card, entry: Availability) {
   const preferred = adultMode ? entry.sub : (entry.cz == null ? entry.d : entry.cz);
   setCardBadge(card, 'reco', preferred && !entry.low && m.vote >= RECO_MIN_VOTE && isTrending(m.id) ? 'Doporučené' : null, 'yellow');
   const choice = adultMode && entry.adult || entry.kids;
-  const info = card.querySelector('.pt-reco-info');
-  if (info) info.textContent = entry.n ? [choice?.detail, entry.n + (entry.n > 4 ? ' verzí' : ' verze')].filter(Boolean).join(' · ') : '';
+  const info = card.querySelector('.pt-reco-quality');
+  if (info) info.textContent = entry.n ? posterQuality(choice?.detail, entry.low) : '';
 }
 
 function applyAvailabilityToAll(m: Movie, entry: Availability) {
@@ -124,10 +124,10 @@ export function bindAvailability(card: Card) {
   if (!m || !m.title || !m.year) return;
   const cached = availCacheGet(m);
   if (cached) applyAvailability(card, cached);
-  else if (card.querySelector('.pt-reco-badge, .pt-reco-info:not(:empty)')) {
+  else if (card.querySelector('.pt-reco-badge, .pt-reco-quality:not(:empty)')) {
     for (const slot of ['ribbon','new','reco']) setCardBadge(card, slot, null, null);
     card.classList.remove('pt-reco-card--unavailable');
-    card.querySelector('.pt-reco-info')!.textContent = '';
+    card.querySelector('.pt-reco-quality')!.textContent = '';
   }
   updateAvailDot(card);
 }

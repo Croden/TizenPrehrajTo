@@ -1,3 +1,4 @@
+import { mountLanguageSwitch } from './search/language';
 import { mountProfileSwitch } from './profileSwitch';
 import { addSwitchButton, alignPagination, alignPremiumToSearch, moveTimeFilters, placeFavorites,
   tidyAccountBar, tidyFavoritesLayout } from './layout';
@@ -33,6 +34,7 @@ export function observeLayout(type: string) {
     if (observer) observer.disconnect();
     try {
       if (type === 'home' || listing) mountProfileSwitch();
+      if (type === 'search') mountLanguageSwitch();
       tidyAccountBar();
       if (type === 'home') alignPremiumToSearch();
       if (type === 'favorites') {
