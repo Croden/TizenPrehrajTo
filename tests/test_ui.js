@@ -273,6 +273,9 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   await page.waitForFunction(() => !!localStorage.getItem('tizenprehrajto.favTitles') &&
     JSON.parse(localStorage.getItem('tizenprehrajto.favTitles')).length >= 2, null, { timeout: 15000 });
   await page.waitForTimeout(300);
+  const favHrefs = await page.evaluate(() => JSON.parse(localStorage.getItem('tizenprehrajto.favHrefs') || 'null'));
+  ok('obnova oblíbených uloží i odkazy videí', Array.isArray(favHrefs) && favHrefs.indexOf('/f0') !== -1 && favHrefs.indexOf('/f1') !== -1,
+    JSON.stringify(favHrefs));
   const heartOf = (title) => page.evaluate(({ sel, title }) => {
     const c = Array.from(document.querySelectorAll(sel)).find((x) => x.querySelector('.pt-reco-title').textContent === title);
     const h = c.querySelector('.pt-reco-fav');

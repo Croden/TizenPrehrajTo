@@ -363,7 +363,8 @@
     return snap;
   }
 
-  function autoResolveFavDialog(preBoxes, heart) {
+  // onDone(liked): true = video přidáno do oblíbených, false = odebráno
+  function autoResolveFavDialog(preBoxes, heart, onDone) {
     document.body.classList.add('pt-fav-auto');
     var tries = 0;
     var timer = setInterval(function () {
@@ -383,6 +384,7 @@
         if (++tries > 20) {
           clearInterval(timer);
           document.body.classList.remove('pt-fav-auto');
+          if (onDone) onDone(true);
         }
         return;
       }
@@ -393,6 +395,7 @@
       for (var j = 0; j < fresh.length; j++) {
         if (fresh[j].checked) { target = fresh[j]; break; }
       }
+      var unlike = !!target;
       if (!target) target = fresh[0];
       // kořen dialogu = nejvyšší nově vzniklý předek checkboxu
       var root = target;
@@ -409,6 +412,7 @@
       // příští detekci) – nesmí zůstat „viset" na obrazovce
       if (root && root.classList) root.classList.add('pt-fav-dialog');
       target.click();
+      if (onDone) onDone(!unlike);
       // chvíli počkat, ať web stihne změnu odeslat, pak dialog zavřít
       setTimeout(function () {
         var close = root && root.querySelector &&
@@ -2950,9 +2954,13 @@
   // doporučení se na pozadí obnoví.
   var FAV_CACHE_KEY = 'tizenprehrajto.favTitles';
   var FAV_TIME_KEY = 'tizenprehrajto.favTitlesAt';
+  // odkazy na videa v oblíbených – hledání z posteru dá oblíbenou verzi
+  // na první místo (ruční „korekce" nejlepší verze)
+  var FAV_HREF_KEY = 'tizenprehrajto.favHrefs';
   var FAV_TTL = 6 * 60 * 60 * 1000; // obnova seznamu nejvýš jednou za 6 h
   var FAV_MAX_PAGES = 15;
   var favTitles = null; // normalizované názvy videí v oblíbených
+  var favHrefs = null; // normalizované odkazy videí v oblíbených
   var favLoading = false;
 
   function normTitle(str) {
@@ -2965,6 +2973,58 @@
     if (favTitles) return favTitles;
     try { favTitles = JSON.parse(localStorage.getItem(FAV_CACHE_KEY)) || null; } catch (e) { favTitles = null; }
     return favTitles;
+  }
+
+  function favHrefsLoad() {
+    if (favHrefs) return favHrefs;
+    try { favHrefs = JSON.parse(localStorage.getItem(FAV_HREF_KEY)) || null; } catch (e) { favHrefs = null; }
+    if (favHrefs) {
+      for (var i = 0; i < favHrefs.length; i++) favHrefs[i] = normHref(favHrefs[i]);
+    }
+    return favHrefs;
+  }
+
+  // odkaz videa bez domény, dotazu, kotvy a koncového lomítka
+  function normHref(href) {
+    return String(href || '').replace(/^[a-z]+:\/\/[^\/]+/i, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+  }
+
+  function isFavoriteHref(href) {
+    var list = favHrefsLoad();
+    return !!list && !!href && list.indexOf(normHref(href)) !== -1;
+  }
+
+  function saveFavCache() {
+    try {
+      localStorage.setItem(FAV_CACHE_KEY, JSON.stringify(favTitles || []));
+      localStorage.setItem(FAV_HREF_KEY, JSON.stringify(favHrefs || []));
+    } catch (e) {}
+  }
+
+  // Srdíčko přepnuté na TV – seznam oblíbených se upraví hned (jinak by
+  // to mod věděl až po obnově seznamu, nejdřív za FAV_TTL)
+  function noteFavoriteToggle(link, liked) {
+    if (!link || !link.getAttribute) return;
+    var href = normHref(link.getAttribute('href'));
+    if (!href) return;
+    var wrap = (link.closest && link.closest('.video-wrapper')) || link;
+    var item = parseSearchResults(wrap.outerHTML)[0];
+    var title = item && item.title ? normTitle(item.title) : '';
+    favLoadCache();
+    favHrefsLoad();
+    if (!favTitles) favTitles = [];
+    if (!favHrefs) favHrefs = [];
+    var hi = favHrefs.indexOf(href);
+    var ti = title ? favTitles.indexOf(title) : -1;
+    if (liked) {
+      if (hi === -1) favHrefs.push(href);
+      if (title && ti === -1) favTitles.push(title);
+    } else {
+      if (hi !== -1) favHrefs.splice(hi, 1);
+      if (ti !== -1) favTitles.splice(ti, 1);
+    }
+    saveFavCache();
+    scrapeLog('oblíbené ' + (liked ? '+' : '−') + ' ' + href);
   }
 
   function isFavoriteMovie(m) {
@@ -3023,18 +3083,25 @@
     if (favLoading) return;
     var at = 0;
     try { at = parseInt(localStorage.getItem(FAV_TIME_KEY), 10) || 0; } catch (e) {}
-    if (favLoadCache() && Date.now() - at < FAV_TTL) return;
+    if (favLoadCache() && favHrefsLoad() && Date.now() - at < FAV_TTL) return;
     favLoading = true;
     var queue = ['/oblibena-videa/'];
     var seen = {};
     var titles = [];
+    var hrefs = [];
+    function collect(items) {
+      for (var ci = 0; ci < items.length; ci++) {
+        titles.push(normTitle(items[ci].title));
+        var h = normHref(items[ci].href);
+        if (h && hrefs.indexOf(h) === -1) hrefs.push(h);
+      }
+    }
     var fetched = 0;
     // stránka 1 oblíbených je většinou právě otevřená – vzít ji z DOM
     // a neutrácet za ni dotaz
     if (location.pathname.indexOf('/oblibena-videa') === 0 && !location.search) {
       var own = document.documentElement.outerHTML;
-      var ownItems = parseSearchResults(own);
-      for (var oi = 0; oi < ownItems.length; oi++) titles.push(normTitle(ownItems[oi].title));
+      collect(parseSearchResults(own));
       seen['/oblibena-videa/'] = true;
       queue = favPageLinks(own);
     }
@@ -3047,10 +3114,9 @@
       if (!url || fetched >= FAV_MAX_PAGES) {
         favLoading = false;
         favTitles = titles;
-        try {
-          localStorage.setItem(FAV_CACHE_KEY, JSON.stringify(titles));
-          localStorage.setItem(FAV_TIME_KEY, String(Date.now()));
-        } catch (e) {}
+        favHrefs = hrefs;
+        saveFavCache();
+        try { localStorage.setItem(FAV_TIME_KEY, String(Date.now())); } catch (e) {}
         markAllFavoriteCards();
         return;
       }
@@ -3071,8 +3137,7 @@
           })
           .then(function (html) {
             done(200);
-            var items = parseSearchResults(html);
-            for (var i = 0; i < items.length; i++) titles.push(normTitle(items[i].title));
+            collect(parseSearchResults(html));
             var links = favPageLinks(html);
             for (var j = 0; j < links.length; j++) {
               if (!seen[links[j]]) queue.push(links[j]);
@@ -3151,6 +3216,9 @@
   // kvalita → lajky; jen správný rok/délka, bez dislike a CAM), naklonuje
   // ji jako první kartu (červený rámeček) a fokus jde rovnou na ni –
   // OK, OK a hraje. Ostatní výsledky zůstávají pod ní.
+  // Verze v oblíbených má přednost před výpočtem (ruční korekce: stačí
+  // dát srdíčko lepší verzi). Kopie má vlastní srdíčko – zrcadlo
+  // srdíčka originálu, klik se přeposílá originálu (syncBestHeart).
   var SEARCH_CTX_KEY = 'pt-search-ctx';
   var SEARCH_CTX_TTL = 30 * 60 * 1000;
 
@@ -3185,6 +3253,18 @@
     return sc;
   }
 
+  // Oblíbená verze: stačí, aby to byl ten film – i bez roku v názvu
+  // (letošní), jen nesmí uvádět jiný rok. Dislike/CAM nevadí, vybral ji
+  // uživatel sám.
+  function isFavoriteVersion(item, m) {
+    if (isMovieVersion(item, m)) return true;
+    var n = normTitle(item.title);
+    if (/ (19|20)\d\d /.test(n)) return false;
+    var a = normTitle(m.title);
+    var b = m.orig ? normTitle(m.orig) : '';
+    return (a.length > 2 && n.indexOf(a) !== -1) || (b.length > 2 && n.indexOf(b) !== -1);
+  }
+
   // vrací true, když už není co dělat (hotovo / nic vhodného)
   function injectBestPick() {
     if (document.querySelector('.pt-best')) return true;
@@ -3197,20 +3277,72 @@
     var best = null;
     for (var i = 0; i < wrappers.length; i++) {
       var item = parseSearchResults(wrappers[i].outerHTML)[0];
-      if (!item || !isMovieVersion(item, ctx) || !isUsableVersion(item)) continue;
-      var sc = scoreVersion(item);
-      if (!best || sc > best.sc) best = { el: wrappers[i], sc: sc };
+      if (!item) continue;
+      var fav = isFavoriteHref(item.href);
+      if (fav ? !isFavoriteVersion(item, ctx) : !isMovieVersion(item, ctx) || !isUsableVersion(item)) continue;
+      var sc = scoreVersion(item) + (fav ? 10000 : 0);
+      if (!best || sc > best.sc) best = { el: wrappers[i], sc: sc, fav: fav };
     }
     if (!best) return true;
     var clone = best.el.cloneNode(true);
     clone.classList.add('pt-best');
-    // srdíčko/dropdown webu mají id a vlastní logiku – v kopii ne
+    if (best.fav) clone.classList.add('pt-best--fav');
+    clone.__ptOrig = best.el;
+    // srdíčko/dropdown webu mají id a vlastní logiku – v kopii jen
+    // zrcadlo srdíčka originálu (syncBestHeart)
     var favs = clone.querySelectorAll('.video-favorite');
     for (var f = 0; f < favs.length; f++) favs[f].parentNode.removeChild(favs[f]);
     var ids = clone.querySelectorAll('[id]');
     for (var k = 0; k < ids.length; k++) ids[k].removeAttribute('id');
     listing.insertBefore(clone, listing.firstChild);
+    syncBestHeart();
     return true;
+  }
+
+  // Srdíčko v kopii nejlepší verze: kopie srdíčka originální karty (to
+  // web dokresluje a po kliknutí mění průběžně – volá se z intervalu).
+  // Klik (OK i myš) se přepošle originálu, takže lajk/odlajk i dialog
+  // seznamů obslouží web jako u kterékoli karty.
+  function syncBestHeart() {
+    var clone = document.querySelector('.video-wrapper.pt-best');
+    var orig = clone && clone.__ptOrig;
+    if (!orig) return;
+    // srdíčko, které web dokreslil i do kopie, pryč – v kopii jen zrcadlo
+    var own = clone.querySelectorAll('.video-favorite:not(.pt-fav-mirror)');
+    for (var o = 0; o < own.length; o++) own[o].parentNode.removeChild(own[o]);
+    var mirror = clone.querySelector('.pt-fav-mirror');
+    var src = orig.querySelector('.video-favorite');
+    // dokud srdíčko originálu nepřesune placeFavorites pod náhled, čekat
+    var header = clone.querySelector('.video__header');
+    if (!src || !src.classList.contains('pt-fav-tag') || !header) {
+      if (mirror) mirror.parentNode.removeChild(mirror);
+      return;
+    }
+    var sig = src.className + '|' + (src.getAttribute('style') || '') + '|' + src.innerHTML;
+    if (mirror && mirror.__ptSig === sig) return;
+    var hadFocus = !!(mirror && document.activeElement && mirror.contains(document.activeElement));
+    var copy = src.cloneNode(true);
+    var ids = copy.querySelectorAll('[id]');
+    for (var k = 0; k < ids.length; k++) ids[k].removeAttribute('id');
+    copy.removeAttribute('id');
+    copy.classList.add('pt-fav-mirror');
+    copy.__ptSig = sig;
+    // capture na obalu: přednost před vším uvnitř; preventDefault zastaví
+    // i odkaz videa, ve kterém srdíčko leží
+    copy.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var cur = orig.querySelector('.video-favorite');
+      if (!cur) return;
+      var ctl = cur.querySelector('button, a, input') || cur;
+      ctl.click();
+    }, true);
+    if (mirror) mirror.parentNode.replaceChild(copy, mirror);
+    else header.appendChild(copy);
+    if (hadFocus) {
+      var ctl2 = favControlFor(clone.querySelector('a.video--link'));
+      if (ctl2) focusEl(ctl2, true);
+    }
   }
 
   // ----- info o filmu na stránce hledání -----
@@ -3903,10 +4035,13 @@
           e.preventDefault();
           e.stopPropagation();
           var heart = document.activeElement;
+          var heartVideo = ownerVideoLink(heart);
           markExisting();
           var preBoxes = snapshotBoxes();
           heart.click();
-          autoResolveFavDialog(preBoxes, heart);
+          autoResolveFavDialog(preBoxes, heart, function (liked) {
+            noteFavoriteToggle(heartVideo, liked);
+          });
         }
         return;
 
@@ -3999,6 +4134,7 @@
       var picked = injectBestPick();
       var info = movieInfoStep();
       placeFavorites();
+      syncBestHeart();
       alignPagination();
       return !!input && picked && info;
     }
@@ -4173,6 +4309,7 @@
     if (type === 'favorites' || type === 'search') {
       setInterval(function () {
         placeFavorites();
+        if (type === 'search') syncBestHeart();
         alignPagination();
       }, 500);
     }
