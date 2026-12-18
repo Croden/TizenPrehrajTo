@@ -2,6 +2,10 @@
 
 ## Nevydáno
 
+## Vydané verze
+
+### [v1.23.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.22.0...v1.23.0) · 2026-12-18
+
 - Přepínač vedle vyhledávání si pamatuje dětský nebo dospělý režim. Dospělí mají více filmových žánrů a při hledání přednostně verze s titulky.
 - Ve vánoční řadě jezdí na saních míček z Ballness a vytáhne je zpátky do kopce. U dárků stojí sněhulák s plzeňským kulichem a mezi stromky se prochází mrkající tučňák.
 - Mod je rozdělený do modulů TypeScriptu a samostatných stylů. Pro TV se stále sestavuje jediný ES5 skript.
@@ -9,7 +13,7 @@
 - Úpravy rozložení reagují na změny stránky. Navigace znovu používá naměřené pozice prvků a dostupnost se zapisuje po dávkách.
 - Přibyly lokální testovací katalog, sledování změn v náhledu, jednotkové a paralelní prohlížečové testy, měření výkonu a kontrola obsahu instalačních balíčků.
 
-## Vydané verze
+### Předchozí verze
 
 Přehled vychází z tagů a commitů v Gitu. Datum odpovídá datu autora příslušného commitu. Odkaz na verzi otevře změny v repozitáři.
 
