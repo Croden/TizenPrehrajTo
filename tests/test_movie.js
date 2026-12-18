@@ -198,7 +198,7 @@ test('movie', async ({ browser }) => {
   }
   const miss = await focusW(1);
   ok('sledované: neznámé video → backdrop schovaný', miss.cls === '' && miss.op === '0', JSON.stringify(miss));
-  const cached = await page.evaluate(() => JSON.parse(localStorage.getItem('tizenprehrajto.tmdbVideo2') || '{}'));
+  const cached = await page.evaluate(() => JSON.parse(localStorage.getItem('tizenprehrajto.tmdbVideo3') || '{}'));
   ok('sledované: výsledky v cache (i nenalezené)', cached['sam doma 1|1990'] && cached['avengers endgame encore|2026'] && cached['pratele|'] &&
     cached['qwzx blbost nenajdes|'] === '', JSON.stringify(Object.keys(cached)));
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'watched.png') });

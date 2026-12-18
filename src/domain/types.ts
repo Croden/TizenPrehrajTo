@@ -4,6 +4,9 @@ export interface Movie {
   orig: string;
   year: string;
   vote: number;
+  runtime?: number;
+  aliases?: string[];
+  language?: string;
 }
 
 export interface TmdbResult {
@@ -11,6 +14,7 @@ export interface TmdbResult {
   title?: string;
   name?: string;
   original_title?: string;
+  original_language?: string;
   original_name?: string;
   release_date?: string;
   first_air_date?: string;
@@ -26,6 +30,7 @@ export interface Video {
   href: string;
   rating: number;
   duration: number | null;
+  bytes?: number;
 }
 
 export interface RowConfig {
@@ -47,13 +52,29 @@ export interface Position {
   t: number;
 }
 
+export interface Choice {
+  href: string;
+  detail: string;
+}
+
 export interface Availability {
   n: number;
   d: number;
+  cz?: number;
+  sub?: number;
+  unknown?: boolean;
+  skOnly?: boolean;
+  low?: boolean;
+  foreign?: boolean;
+  kids?: Choice;
+  adult?: Choice;
+  runtime?: number;
+  aliases?: string[];
   t: number;
 }
 
 export interface MovieDetail extends TmdbResult {
+  alternative_titles?: { titles?: { title: string; iso_3166_1: string }[] };
   runtime?: number;
   genres?: { name: string }[];
   tagline?: string;

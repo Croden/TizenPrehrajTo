@@ -45,6 +45,7 @@ Nové verze si aplikace stahuje sama na pozadí a použije je při dalším spu�
 - **Šipky** a **OK** – pohyb a výběr, **Zpět** – předchozí stránka (na oblíbených ukončí aplikaci)
 - **Doprava** na konci vyhledávacího pole přejde na přepínač dětského a dospělého režimu. **OK** změní režim, **doleva** se vrátíš do pole.
 - **Při přehrávání:** OK = pauza/přehrát, šipky doleva/doprava = převíjení, fungují i tlačítka Play/Pause, Stop a převíjení
+- **Šipka nahoru** při přehrávání pustí video od začátku. Rozkoukané video jinak pokračuje pět sekund před uloženou pozicí.
 - **Channel ▲** – zvuková stopa, **Channel ▼** – titulky (na Android TV přepíná titulky i tlačítko **Menu** – pro ovladače bez Channel)
 
 Při prvním otevření doporučení je potřeba zadat heslo k API klíči TMDB.

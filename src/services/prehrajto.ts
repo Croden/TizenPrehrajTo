@@ -50,7 +50,10 @@ export function parseSearchResults(html: string): Video[] {
   const items = [];
   for (let i = 0; i < hits.length; i++) {
     // nadpis hledat jen v úseku do dalšího odkazu
-    const chunk = part.slice(hits[i].index, i + 1 < hits.length ? hits[i + 1].index : hits[i].index + 4000);
+    // Několik náhledů ve vysokém rozlišení posouvá štítky až za 7 kB.
+    const start = hits[i].index;
+    const end = i + 1 < hits.length ? hits[i + 1].index : part.indexOf('</a>', start);
+    const chunk = part.slice(start, end >= 0 ? end : start + 32000);
     const h = chunk.match(/class="[^"]*\bvideo__title\b[^"]*"[^>]*>([^<]*)/);
     const attrTitle = (hits[i].tag.match(/\stitle="([^"]*)"/) || [])[1] || '';
     const href = (hits[i].tag.match(/\shref="([^"]*)"/) || [])[1] || '';
@@ -58,6 +61,7 @@ export function parseSearchResults(html: string): Video[] {
       title: decodeEntities(h && h[1].trim() ? h[1] : attrTitle).replace(/\s+/g, ' ').trim(),
       href: decodeEntities(href),
       duration: parseDuration(chunk),
+      bytes: parseBytes(chunk),
       rating: parseRating(chunk),
     });
   }
@@ -89,4 +93,11 @@ function parseRating(chunk: string) {
   let n = parseInt(m[0].replace(/[\s\u2212]/g, function (c) { return c === '\u2212' ? '-' : ''; }), 10) || 0;
   if (n > 0 && /dislike/i.test(block)) n = -n;
   return n;
+}
+
+function parseBytes(chunk: string) {
+  const size = /video__tag--size[^>]*>\s*([0-9]+(?:[.,][0-9]+)?)(?:\s|&nbsp;)*(GB|MB|GiB|MiB)/i.exec(chunk);
+  if (!size) return undefined;
+  const unit = /i/i.test(size[2]) ? 1024 : 1000;
+  return parseFloat(size[1].replace(',', '.')) * Math.pow(unit, /^g/i.test(size[2]) ? 3 : 2);
 }

@@ -18,3 +18,12 @@ body.pt-search .video-listing > .video-wrapper.pt-best a.video--link:hover {
      to nejlepší verze */
   box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 6px #ffb400, 0 0 0 8px #be1e1e;
 }
+
+.pt-quality {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  color: #bfbfbf;
+  margin-top: 4px;
+  overflow-wrap: break-word;
+}

@@ -47,8 +47,8 @@ function layoutSettled(type: string) {
     return !!input && tidy;
   }
   if (type === 'search') {
-    const picked = injectBestPick();
     const info = movieInfoStep();
+    const picked = info && injectBestPick();
     placeFavorites();
     syncBestHeart();
     alignPagination();
@@ -115,7 +115,7 @@ function handleBlockedSearch() {
 
 function revealPage(type: string) {
   tidyAccountBar();
-  if (type === 'search') handleBlockedSearch();
+  if (type === 'search') { injectBestPick(); handleBlockedSearch(); }
   // fokus ještě před odhalením, ať se nezvýrazní až dodatečně
   if (document.querySelector('input.video-search-phrase')) autofocusOnce(type);
   document.body.classList.add('pt-ready');

@@ -1,134 +1,106 @@
-import type { Video, Movie } from './types';
-import { normTitle } from './titleParser';
-
-const AVAIL_MIN_DURATION = 40 * 60;
+import type { Availability, Video, Movie } from './types';
+import { isSeriesEpisode, normTitle, titleKey, videoTitleQuery } from './titleParser';
+import { describeVideo, type VideoInfo } from './videoInfo';
 
 export function currentYear() { return String(new Date().getFullYear()); }
 
-// Normalizovaný název pro rozpoznání jazyka: slepené značky rozdělí
-// („cztit" → „cz tit", „SKdab" → „sk dab", „CZtitulky", „ENsub"…),
-// jinak by „Buddy (2026) … cztit.mp4" nevypadalo jako titulky.
-function langNorm(title: string) {
-  return normTitle(title).replace(/ (cz|cs|cze|sk|svk|en|eng)(tit|titl|titulky|titulkami|sub|subs|dab|dabing|dub) /g, ' $1 $2 ')
-    .replace(/ (cz|cs|cze|sk|svk|en|eng)(tit|titl|titulky|titulkami|sub|subs|dab|dabing|dub) /g, ' $1 $2 ');
-}
-
-// Český dabing podle názvu videa: zmínka o dabingu (ne jen slovenském),
-// nebo „CZ" bez titulků („Film 2008 CZ" = česky).
-function hasCzDub(n: string) {
-  const dub = / (dab|dabing|dabingem|dabovane|dub|dubbing) /.test(n);
-  const cz = / (cz|cs|cze|cesky|czech|cestina) /.test(n);
-  const sk = / (sk|svk|slovensky|slovak) /.test(n);
-  const tit = / (tit|titulky|titulkami|titl|sub|subs|subtitles) /.test(n);
-  return (dub && (cz || !sk)) || (cz && !tit);
-}
-
-// Je video verzí filmu? Letošní film: rok v názvu (jinak se plete se
-// staršími filmy stejného jména). Starší film: rok v názvu, nebo název
-// filmu a žádný jiný rok.
-export function isMovieVersion(item: Video, m: Movie) {
-  const re = new RegExp('(^|[^0-9])' + m.year + '([^0-9]|$)');
-  if (re.test(item.title)) return true;
-  if (!m.year || m.year === currentYear()) return false;
-  const n = normTitle(item.title);
-  if (/ (19|20)\d\d /.test(n)) return false;
-  const a = normTitle(m.title);
-  const b = m.orig ? normTitle(m.orig) : '';
-  return (a.length > 2 && n.indexOf(a) !== -1) || (b.length > 2 && n.indexOf(b) !== -1);
-}
-
-export function isUsableVersion(item: Video) {
-  if (item.duration !== null && item.duration !== undefined && item.duration < AVAIL_MIN_DURATION) return false;
+export function isUsableVersion(item: Video, runtime?: number) {
+  const minimum = runtime ? Math.min(40 * 60, runtime * 60 * .65) : 40 * 60;
+  if (item.duration != null && item.duration < minimum) return false;
   return !(item.rating < 0);
 }
 
-// Výslovně BEZ českého dabingu (vylučovací metoda – verze bez označení
-// jazyka může dabing mít, např. „Super Mario Bros. ve filmu 2023 1080p"):
-//   titulky bez zmínky o dabingu, jen slovenský dabing, nebo cizí
-//   jazyk (EN) bez CZ.
-function isNoCzDub(title: string) {
-  const n = langNorm(title);
-  const dub = / (dab|dabing|dabingem|dabovane|dub|dubbing) /.test(n);
-  const cz = / (cz|cs|cze|cesky|czech|cestina) /.test(n);
-  const sk = / (sk|svk|slovensky|slovak) /.test(n);
-  const tit = / (tit|titulky|titulkami|titl|sub|subs|subtitles) /.test(n);
-  const foreign = / (en|eng|english|orig|original) /.test(n);
-  if (dub) return sk && !cz;
-  return tit || (foreign && !cz);
+// Shoda názvu je nutná i při shodě roku. Překlad a originál mohou
+// být v názvu souboru vedle sebe. Číslo pokračování se nikdy neodřezává.
+export function matchTitle(name: string, m: Movie, favorite = false) {
+  const n = normTitle(name);
+  if (isSeriesEpisode(name) || / (trailer|upoutavka|teaser|bonus|bonusy|making of|film o filmu|dokument o filmu) /.test(n)) return 0;
+  const parsed = videoTitleQuery(name);
+  const title = titleKey(parsed.title);
+  const names = [m.title, m.orig].concat(m.aliases || []).filter(Boolean).map(titleKey).filter(Boolean);
+  if (!title || !names.some(a => title === a || title === a + ' 1' || names.some(b => title === a + ' ' + b))) return 0;
+  if (!m.year || parsed.year === m.year) return 3;
+  if (!parsed.year) return favorite || m.year !== currentYear() ? 1 : 0;
+  return !favorite && m.year !== currentYear() && Math.abs(+parsed.year - +m.year) === 1 ? 2 : 0;
 }
 
-// Začíná název videa názvem filmu (českým nebo originálním)? Odfiltruje
-// pokračování/jiné filmy s podobným jménem („Návrat na zapomenutý
-// ostrov" ≠ „Zapomenutý ostrov"); „Forgotten Island (Zapomenutý
-// ostrov)" projde přes originální název.
-function startsWithMovie(item: Video, m: Movie) {
-  const n = normTitle(item.title);
-  const a = normTitle(m.title);
-  const b = m.orig ? normTitle(m.orig) : '';
-  return (a.length > 2 && n.indexOf(a) === 0) || (b.length > 2 && n.indexOf(b) === 0);
-}
-
-// Relevantní výsledek = verze tohoto filmu:
-//   letošní film: jen s jeho rokem v názvu (bez roku/jiný rok bývá
-//     starší film stejného jména)
-//   starší film: rok v názvu, nebo název videa začíná názvem filmu
-//     a rok chybí / liší se max. o 1 (CZ vs. světová premiéra)
-function isRelevantVersion(item: Video, m: Movie) {
-  if (isMovieVersion(item, m)) return true;
-  if (!m.year || m.year === currentYear() || !startsWithMovie(item, m)) return false;
-  const years = normTitle(item.title).match(/ (19|20)\d\d /g);
-  if (!years) return true;
-  for (let i = 0; i < years.length; i++) {
-    if (Math.abs(parseInt(years[i], 10) - parseInt(m.year, 10)) <= 1) return true;
+export function isMovieVersion(item: Video, m: Movie) {
+  if (m.runtime && item.duration != null) {
+    // TMDB udává minuty, web sekundy. Rezerva pro kratší střih i delší edici.
+    const ratio = item.duration / (m.runtime * 60);
+    if (ratio < .65 || ratio > 1.45) return false;
   }
-  return false;
+  return !!matchTitle(item.title, m);
 }
 
-// → {n: počet použitelných verzí, d: z nich ty, které CZ dabing mít
-// můžou}. Nejdřív se vyfiltrují relevantní a použitelné verze (rok,
-// délka, ne dislike), teprve u nich se zjišťuje dabing: „Bez dabingu"
-// (d = 0) jen když jsou VŠECHNY výslovně bez něj.
-export function evaluateVersions(items: Video[], m: Movie) {
-  const res = { n: 0, d: 0 };
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    if (!isUsableVersion(it) || !isRelevantVersion(it, m)) continue;
-    res.n++;
-    if (!isNoCzDub(it.title)) res.d++;
-  }
-  return res;
-}
-
-// Samotné „titulky“ bez uvedeného jazyka jsou až za výslovným CZ.
-function subtitleBonus(n: string) {
-  if (/ (cz|cze|cs|ceske|ceskymi|czech) (tit|titl|titulky|titulkami|sub|subs|subtitles) /.test(n) ||
-      / (tit|titl|titulky|titulkami|sub|subs|subtitles) (cz|cze|cs|ceske|czech) /.test(n)) return 300;
-  if (/ (en|eng|english|sk|svk|slovenske|anglicke) (tit|titl|titulky|titulkami|sub|subs|subtitles) /.test(n)) return 0;
-  return / (tit|titl|titulky|titulkami) /.test(n) ? 200 : 0;
-}
-
-export function scoreVersion(item: Video, preferSubtitles = false) {
-  const n = langNorm(item.title);
-  // Rozlišení a hodnocení přidají nejvýš 75 bodů, nerozhodnou tedy o jazyku.
-  let sc = preferSubtitles ? subtitleBonus(n) : 0;
-  if (!sc && hasCzDub(n)) sc = 100;
-  if (/ (2160p|4k|uhd) /.test(n)) sc += 25;
-  else if (/ (1080p|1080|fhd|fullhd) /.test(n)) sc += 20;
-  else if (/ (720p|hd) /.test(n)) sc += 10;
-  sc += Math.min(Math.max(item.rating || 0, 0), 50);
-  // nahrávka kamerou z kina / telesync – i s dabingem až na konec
-  if (/ (cam|camrip|hdcam|ts|hdts|telesync|tc|telecine) /.test(n)) sc -= preferSubtitles ? 400 : 200;
-  return sc;
-}
-
-// Oblíbená verze: stačí, aby to byl ten film – i bez roku v názvu
-// (letošní), jen nesmí uvádět jiný rok. Dislike/CAM nevadí, vybral ji
-// uživatel sám.
 export function isFavoriteVersion(item: Video, m: Movie) {
-  if (isMovieVersion(item, m)) return true;
-  const n = normTitle(item.title);
-  if (/ (19|20)\d\d /.test(n)) return false;
-  const a = normTitle(m.title);
-  const b = m.orig ? normTitle(m.orig) : '';
-  return (a.length > 2 && n.indexOf(a) !== -1) || (b.length > 2 && n.indexOf(b) !== -1);
+  return !!matchTitle(item.title, m, true);
+}
+
+export function scoreVersion(item: Video, preferSubtitles = false, info = describeVideo(item)) {
+  let score = info.cz ? 100 : info.sk ? 40 : 0;
+  if (preferSubtitles) {
+    if (info.czSub) score = 300;
+    else if (info.skSub) score = 180;
+    else if (info.tit && !info.foreignSub) score = 200;
+    if (info.subtitles === 'soft') score += 4;
+  }
+  if (info.dubbing === 'AI' || info.dubbing === 'amatérský') score -= 12;
+  if (info.resolution === '4K') score += 25;
+  else if (info.resolution === '1080p') score += 20;
+  else if (info.resolution === '720p') score += 10;
+  if (info.source === 'BluRay' || info.source === 'WEB-DL') score += 5;
+  else if (info.source === 'WEBRip' || info.source === 'HDTV') score += 2;
+  if (info.mbps) score += Math.min(4, Math.floor(info.mbps / 3));
+  if (info.stereo3d) score -= 90;
+  if (info.source === 'CAM') score -= 500;
+  return score + Math.min(Math.max(item.rating || 0, 0), 50);
+}
+
+export function summarizeVersions(items: Video[], m: Movie, penalty?: (info: VideoInfo) => number) {
+  const summary: Omit<Availability, 't'> = { n: 0, d: 0, low: true, skOnly: true, foreign: true };
+  let cz = 0, sub = 0;
+  const top = [-Infinity, -Infinity];
+  for (const item of items) {
+    if (!isUsableVersion(item, m.runtime) || !isMovieVersion(item, m)) continue;
+    const info = describeVideo(item);
+    summary.n++;
+    if (info.cz || info.unknown) summary.d++;
+    if (info.cz) cz++;
+    if (info.czSub) sub++;
+    if (info.unknown || (info.tit && !info.czSub && !info.foreignSub && !info.skSub)) summary.unknown = true;
+    if (!info.sk || info.cz || info.czSub || info.en) summary.skOnly = false;
+    if (!info.foreign && !info.foreignSub) summary.foreign = false;
+    if (info.source !== 'CAM') summary.low = false;
+    const cost = penalty ? penalty(info) : 0;
+    const href = item.href.replace(/^https?:\/\/prehrajto\.cz/i, '').split(/[?#]/)[0];
+    for (let mode = 0; mode < 2; mode++) {
+      const score = scoreVersion(item, !!mode, info) - cost;
+      if (score <= top[mode]) continue;
+      top[mode] = score;
+      const detail = [info.resolution, info.cz ? 'CZ' : info.sk ? 'SK' : info.en ? 'EN' : '',
+        info.czSub ? 'CZ TIT' : info.skSub ? 'SK TIT' : ''].filter(Boolean).join(' · ');
+      summary[mode ? 'adult' : 'kids'] = { href: /^\/[^/]/.test(href) ? href.slice(0, 250) : '', detail };
+    }
+  }
+  summary.cz = cz;
+  summary.sub = sub;
+  if (summary.adult?.href === summary.kids?.href && summary.adult?.detail === summary.kids?.detail) delete summary.adult;
+  return summary;
+}
+
+export function warningFor(s: Omit<Availability, 't'>, adult: boolean) {
+  if (!s.n) return 'Nedostupné';
+  if (s.low) return 'Špatná kvalita';
+  if (s.unknown) return '';
+  if (s.skOnly) return 'Jen slovensky';
+  if (!s.d && !s.sub && s.foreign) return 'Bez češtiny';
+  if (adult && s.sub) return '';
+  if (adult && s.cz && !s.sub) return 'Jen dabing';
+  return s.d ? '' : 'Bez dabingu';
+}
+
+export function evaluateVersions(items: Video[], m: Movie) {
+  const { n, d } = summarizeVersions(items, m);
+  return { n, d };
 }

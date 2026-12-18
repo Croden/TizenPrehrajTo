@@ -1,3 +1,4 @@
+import { refreshHistory } from './features/favorites/history';
 import { refreshProfile } from './core/profile';
 import { applyProfile } from './features/profileSwitch';
 import { customJs } from './customJs';
@@ -12,7 +13,7 @@ import { addSwitchButton } from './features/layout';
 import { initVideoPage } from './features/player/player';
 import { openReco } from './features/recommendations/index';
 import { clearRecoPos, isBackNavigation, readRecoPos } from './features/recommendations/position';
-import { flushAvailability } from './services/availability';
+import { flushAvailability, invalidateDeletedVideo, reloadAvailability } from './services/availability';
 import { initThumbRotation } from './features/thumbnails';
 import { getTmdbKey } from './services/tmdb';
 
@@ -51,7 +52,9 @@ function start() {
   window.addEventListener('pageshow', function (ev) {
     if (ev.persisted && document.body && document.body.classList.contains('pt-ready')) {
       document.documentElement.classList.remove('pt-loading');
+      if (document.body.classList.contains('pt-favorites')) reloadAvailability();
       if (refreshProfile()) applyProfile(true);
+      else refreshHistory();
     }
   });
 
@@ -92,6 +95,7 @@ function start() {
     const type = pageType();
     const launch = isAppLaunch();
     document.body.classList.add('pt-' + type);
+    if (type === 'other') invalidateDeletedVideo();
     if (type === 'video') initVideoPage();
     if (type === 'search' || type === 'favorites') initThumbRotation();
     if (type === 'favorites') {

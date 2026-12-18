@@ -53,7 +53,7 @@ export function searchTmdb(kind: 'movie' | 'multi', query: string, year?: string
 }
 
 export function movieDetail(id: number) {
-  return tmdbGet<MovieDetail>('/movie/' + id, '&append_to_response=credits');
+  return tmdbGet<MovieDetail>('/movie/' + id, '&append_to_response=credits,alternative_titles');
 }
 
 function tmdbGet<T>(path: string, params: string): Promise<T> {

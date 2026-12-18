@@ -273,3 +273,34 @@ a.pt-reco-card--fav:focus .pt-reco-fav,
 a.pt-reco-card--fav:hover .pt-reco-fav {
   display: block;
 }
+
+.pt-reco-info {
+  display: none;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  padding: 5px 2px;
+  box-sizing: border-box;
+  line-height: 17px;
+  background: rgba(12,12,12,.92);
+  color: #fff;
+  text-align: center;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+a.pt-reco-card:focus .pt-reco-info:not(:empty),
+a.pt-reco-card:hover .pt-reco-info:not(:empty) {
+  display: block;
+}
+
+a.pt-reco-card--fav .pt-reco-info {
+  padding-left: 35px;
+  font-size: 12px;
+}
+
+a.pt-reco-card--wide:focus .pt-reco-pills,
+a.pt-reco-card--wide:hover .pt-reco-pills {
+  bottom: 32px;
+}

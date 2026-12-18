@@ -1,3 +1,5 @@
+import { rememberOriginalLanguage } from '../../services/playbackContext';
+import type { Movie, MovieDetail } from '../../domain/types';
 import { cleanMovieQuery, normTitle } from '../../domain/titleParser';
 import { getTmdbKey, movieDetail, searchTmdb } from '../../services/tmdb';
 import { showRecoBackdrop } from '../backdrop';
@@ -10,6 +12,22 @@ import { readSearchContext, searchPhrase } from './context';
 // zná přímo TMDB id; při ručním hledání se dotaz očistí (rok, „cz
 // dabing", kvalita…) a bere se jen film se stejným názvem – obecné
 // dotazy („pohádky") tak dlaždici nemají. Nenalezeno = nic se neukáže.
+export let searchMovie: Movie | null = null;
+
+function useMovieDetails(d: MovieDetail) {
+  const ctx = readSearchContext();
+  const aliases = (d.alternative_titles?.titles || [])
+    .filter(a => /^(CZ|SK|US|GB)$/.test(a.iso_3166_1))
+    .map(a => a.title).slice(0, 6);
+  searchMovie = {
+    title: ctx?.title || d.title || searchPhrase(), orig: ctx?.orig || d.original_title || '',
+    year: ctx?.year || (d.release_date || '').slice(0, 4), id: d.id, vote: d.vote_average || 0,
+    aliases, runtime: d.runtime, language: d.original_language || ctx?.language,
+  };
+  rememberOriginalLanguage(searchMovie);
+  renderMovieInfo(d);
+}
+
 let movieInfoState = 0; // 0 = nezačato, 1 = běží, 2 = hotovo
 
 function findSearchMovieId() {
@@ -155,7 +173,7 @@ export function movieInfoStep() {
       if (!id) return null;
       return movieDetail(id);
     })
-    .then(function (d) { if (d) renderMovieInfo(d); })
+    .then(function (d) { if (d) useMovieDetails(d); })
     .catch(function () {})
     .then(function () { movieInfoState = 2; });
   return false;

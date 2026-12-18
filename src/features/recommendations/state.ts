@@ -33,7 +33,7 @@ export const recoState: Row[] = [];
 
 // Jen připojené karty. Po návratu do okna se štítky obnoví z dat filmu a cache.
 const byTitle: Record<string, Card[]> = Object.create(null);
-export const availKey = (m: Movie) => m.year + '|' + m.title;
+export const availKey = (m: Movie) => m.id ? 'tmdb:' + m.id : m.year + '|' + m.title;
 
 export function register(card: Card) {
   const key = availKey(card.__ptMovie);

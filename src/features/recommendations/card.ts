@@ -10,6 +10,7 @@ export function toPoster(movie: TmdbResult, wide: boolean): Poster {
     title: movie.title || movie.name || '',
     orig: movie.original_title || '',
     year: (movie.release_date || movie.first_air_date || '').slice(0, 4),
+    language: movie.original_language,
     vote: movie.vote_average || 0,
     cover: images + (wide ? 'w780' + movie.backdrop_path : 'w342' + movie.poster_path),
     backdrop: images + (movie.backdrop_path ? 'w1280' + movie.backdrop_path : 'w780' + movie.poster_path),
@@ -18,7 +19,7 @@ export function toPoster(movie: TmdbResult, wide: boolean): Poster {
 
 function createCard(): Card {
   const card = document.createElement('a') as Card;
-  card.innerHTML = '<span class="pt-reco-poster"><img alt=""><span class="pt-reco-fav"></span></span>' +
+  card.innerHTML = '<span class="pt-reco-poster"><img alt=""><span class="pt-reco-fav"></span><span class="pt-reco-info"></span></span>' +
     '<span class="pt-reco-title"></span><span class="pt-reco-year"></span><span class="pt-reco-rating"></span>';
   const heart = card.querySelector('.pt-reco-fav')!;
   heart.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">' +
@@ -31,6 +32,7 @@ export function bindCard(row: Row, index: number, reusable?: Card): Card {
   const card = reusable || createCard();
   const movie = row.movies[index];
   if (reusable) {
+    card.querySelector('.pt-reco-info')!.textContent = '';
     const stale = card.querySelectorAll('.pt-reco-pills, .pt-reco-badge, .pt-reco-dot');
     for (let i = 0; i < stale.length; i++) stale[i].remove();
     card.querySelector('img')!.removeAttribute('src');

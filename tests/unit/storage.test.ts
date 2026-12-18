@@ -84,3 +84,14 @@ it('přihlášený má šestnáct míst na pozadí a čtyři vyhrazená pro foku
   vi.advanceTimersByTime(60100);
   expect(log.slice(20)).toEqual(['user', 'bg']);
 });
+it('zneplatní záznam jen podle jeho odkazu, při návratu obnoví nová data', () => {
+  let json = '{"a":{"t":1},"b":{"t":2}}';
+  vi.stubGlobal('localStorage', { getItem: () => json, setItem: (_: string, value: string) => {json=value;} });
+  const cache = persistentMap('k', 4);
+  cache.removeWhere(entry => entry.t === 2);
+  cache.flush();
+  expect(json).toBe('{"a":{"t":1}}');
+  json = '{"a":{"t":3}}';
+  cache.reload();
+  expect(cache.get('a')).toEqual({t:3});
+});

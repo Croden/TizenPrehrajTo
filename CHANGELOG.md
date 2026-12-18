@@ -4,6 +4,12 @@
 
 ## Vydané verze
 
+### [v1.24.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.23.0...v1.24.0) · 2026-12-18
+
+- Vyhledávání a doporučení rozlišují rok, pokračování, jiné názvy filmu, stopáž, jazyk zvuku a titulků. Při výběru verze zohledňují kvalitu i opakované problémy s přehráváním na dané TV.
+- Štítky odpovídají režimu. Na vybraném posteru jsou údaje o verzi a ve výsledcích přibyly technické informace. Otevření hledání zároveň aktualizuje dostupnost.
+- Přehrávač vybere zvuk a titulky podle režimu a pamatuje si ruční volbu. Každý režim má vlastní historii, pozici a zbývající čas. Šipka nahoru spouští video od začátku.
+
 ### [v1.23.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.22.0...v1.23.0) · 2026-12-18
 
 - Přepínač vedle vyhledávání si pamatuje dětský nebo dospělý režim. Dospělí mají více filmových žánrů a při hledání přednostně verze s titulky.

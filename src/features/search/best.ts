@@ -1,35 +1,57 @@
+import { updateFromSearch } from '../../services/availability';
+import { compatibilityPenalty } from '../../services/playbackFeedback';
+import { describeVideo, qualityLabel } from '../../domain/videoInfo';
+import { searchMovie } from './movie';
 import { adultMode } from '../../core/profile';
-import { cleanMovieQuery, isSeriesEpisode, videoTitleQuery } from '../../domain/titleParser';
+import { cleanMovieQuery } from '../../domain/titleParser';
 import { favControlFor, focusEl } from '../../core/navigation';
 import { isFavoriteVersion, isMovieVersion, isUsableVersion, scoreVersion } from '../../domain/versionScoring';
 import { isFavoriteHref } from '../../services/favorites';
 import { parseSearchResults } from '../../services/prehrajto';
 import { readSearchContext, searchPhrase } from './context';
 
-// vrací true, když už není co dělat (hotovo / nic vhodného)
+let processed: Element | null = null;
+let count = 0;
+let first: Element | null = null;
+let lastMode = false;
+
 export function injectBestPick() {
-  if (document.querySelector('.pt-best')) return true;
   const ctx = readSearchContext();
-  const manual = !ctx && adultMode ? cleanMovieQuery(searchPhrase()) : null;
-  if (!ctx && !manual?.title) return true;
+  const manual = cleanMovieQuery(searchPhrase());
+  const movie = searchMovie || ctx || { title: manual.title, orig:'', year: manual.year || '', id: 0, vote: 0 };
+  if (!movie.title) return true;
   const listing = document.querySelector('#snippet-videoListing-videoListingWrapper .video-listing') ||
     document.querySelector('.video-listing');
   if (!listing) return false;
-  const wrappers = listing.querySelectorAll<HTMLElement>('.video-wrapper');
+  const wrappers = listing.querySelectorAll<HTMLElement>('.video-wrapper:not(.pt-best)');
+  if (processed === listing && count === wrappers.length && lastMode === adultMode && first === wrappers[0]) return true;
+  listing.querySelector('.video-wrapper.pt-best')?.remove();
+  first = wrappers[0];
+  processed = listing;
+  count = wrappers.length;
+  lastMode = adultMode;
+  const items = [];
   let best = null;
   for (let i = 0; i < wrappers.length; i++) {
     const item = parseSearchResults(wrappers[i].outerHTML)[0];
-    if (!item || isSeriesEpisode(item.title)) continue;
+    if (!item) continue;
+    items.push(item);
+    const info = describeVideo(item);
+    const link = wrappers[i].querySelector('a.video--link');
+    const quality = qualityLabel(info);
+    if (link && quality && !link.querySelector('.pt-quality')) {
+      const label = document.createElement('span');
+      label.className = 'pt-quality';
+      label.textContent = quality;
+      link.appendChild(label);
+    }
+    if (!ctx && !adultMode) continue;
     const fav = isFavoriteHref(item.href);
-    if (!fav && !isUsableVersion(item)) continue;
-    if (manual) {
-      // U ručního dotazu neznáme TMDB id. Nevybírat pokračování nebo jiný rok.
-      const candidate = videoTitleQuery(item.title);
-      if (candidate.title !== manual.title || (manual.year && candidate.year !== manual.year)) continue;
-    } else if (fav ? !isFavoriteVersion(item, ctx) : !isMovieVersion(item, ctx)) continue;
-    const sc = scoreVersion(item, adultMode) + (fav ? 10000 : 0);
-    if (!best || sc > best.sc) best = { el: wrappers[i], sc: sc, fav: fav };
+    if (fav ? !isFavoriteVersion(item, movie) : !isUsableVersion(item, movie.runtime) || !isMovieVersion(item, movie)) continue;
+    const sc = scoreVersion(item, adultMode, info) - compatibilityPenalty(info) + (fav ? 10000 : 0);
+    if (!best || sc > best.sc) best = { el: wrappers[i], sc, fav };
   }
+  updateFromSearch(movie, items);
   if (!best) return true;
   const clone = best.el.cloneNode(true) as HTMLElement;
   clone.classList.add('pt-best');

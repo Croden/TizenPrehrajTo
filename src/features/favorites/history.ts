@@ -1,36 +1,96 @@
-// ----- historie sledování -----
-// Na stránce videa se při prvním přehrání uloží odkaz, název a náhled;
-// na oblíbených se nad videi ukáže řádek posledních (max. 20) videí.
-const HISTORY_KEY = 'tizenprehrajto.history';
-const HISTORY_MAX = 20;
-const HISTORY_SHOW = 20; // všechno uložené – řádek se posouvá vodorovně
+import { adultMode } from '../../core/profile';
 
-function readHistory() {
-  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || 'null') || []; } catch (e) { return []; }
+interface HistoryItem {
+  href: string;
+  title: string;
+  thumb: string;
+  t: number;
+  position?: number;
+  duration?: number;
+  finished?: boolean;
 }
 
-export function recordHistory() {
-  const h1 = document.querySelector('h1.title');
-  const span = h1 && h1.querySelector('span');
-  const title = ((span || h1 || {}).textContent || document.title || '').replace(/\s+/g, ' ').trim();
-  const og = document.querySelector('meta[property="og:image"]');
-  const entry = {
+const HISTORY_MAX = 20;
+function historyKey() {
+  return adultMode ? 'tizenprehrajto.history.adult' : 'tizenprehrajto.history';
+}
+
+function readHistory(): HistoryItem[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(historyKey()) || '[]');
+    return Array.isArray(list) ? list.filter(item => item && typeof item.href === 'string') : [];
+  } catch (e) { return []; }
+}
+
+let restart: (() => void) | null = null;
+export function restartVideo() {
+  if (restart) restart();
+}
+
+export function followPlayback(video: HTMLVideoElement, notify: (message: string) => void) {
+  const title = document.querySelector('h1.title span, h1.title');
+  const old = readHistory().filter(entry => entry.href === location.pathname)[0];
+  const entry: HistoryItem = {
     href: location.pathname,
-    title: title,
-    thumb: og ? og.getAttribute('content') : '',
+    title: (title?.querySelector('span')?.textContent || title?.textContent || document.title || '').replace(/\s+/g, ' ').trim(),
+    thumb: document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '',
     t: Date.now(),
+    position: old?.position, duration: old?.duration, finished: old?.finished,
   };
-  const list = readHistory();
-  for (let i = list.length - 1; i >= 0; i--) {
-    if (list[i].href === entry.href) list.splice(i, 1);
+  let playing = !video.paused;
+  let restored = false;
+  let saved = 0;
+  function restore() {
+    if (restored || !isFinite(video.duration) || !video.duration) return;
+    const pos = entry.position || 0;
+    if (!entry.finished && pos >= 20 && pos < video.duration * .95 &&
+        (!entry.duration || Math.abs(entry.duration - video.duration) < 60)) {
+      try { video.currentTime = pos - 5; } catch { return; }
+      notify('Pokračuji v přehrávání    ↑ Pustit od začátku');
+    }
+    restored = true;
   }
-  list.unshift(entry);
-  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, HISTORY_MAX))); } catch (e) {}
+  function save() {
+    if (!playing) return;
+    if (restored && isFinite(video.duration) && video.duration > 0) {
+      entry.duration = Math.round(video.duration);
+      entry.position = Math.floor(video.currentTime);
+      entry.finished = video.ended || video.currentTime >= video.duration * .95;
+    }
+    entry.t = saved = Date.now();
+    const list = readHistory().filter(item => item.href !== entry.href);
+    list.unshift(entry);
+    try { localStorage.setItem(historyKey(), JSON.stringify(list.slice(0, HISTORY_MAX))); } catch (e) {}
+  }
+  restart = () => {
+    if (!video.duration || !isFinite(video.duration)) return;
+    video.currentTime = 0;
+    restored = true;
+    save();
+    notify('Přehrávání od začátku');
+  };
+  video.addEventListener('loadedmetadata', restore);
+  video.addEventListener('durationchange', restore);
+  video.addEventListener('play', () => { playing = true; restore(); save(); });
+  video.addEventListener('timeupdate', () => {
+    if (!video.paused && Date.now() - saved >= 15000) save();
+  });
+  video.addEventListener('pause', save);
+  video.addEventListener('ended', save);
+  window.addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+  restore();
+  if (playing) save();
+}
+
+export function refreshHistory() {
+  document.getElementById('pt-history')?.remove();
+  renderHistory();
 }
 
 export function renderHistory() {
   if (location.pathname.indexOf('/oblibena-videa') !== 0 || document.getElementById('pt-history')) return;
-  const list = readHistory().slice(0, HISTORY_SHOW);
+  const list = readHistory().slice(0, HISTORY_MAX);
   const grid = document.querySelector('.pt-fav-grid');
   if (!list.length || !grid || !grid.parentElement) return;
   const box = document.createElement('div');
@@ -57,6 +117,17 @@ export function renderHistory() {
     const t = document.createElement('span');
     t.className = 'pt-hist-title';
     t.textContent = list[i].title;
+    const item = list[i];
+    if (item.duration && item.position && (item.position >= 20 || item.finished)) {
+      const progress = document.createElement('span');
+      progress.className = 'pt-hist-progress';
+      progress.style.width = (item.finished ? 100 : Math.min(100, item.position * 100 / item.duration)) + '%';
+      const remaining = document.createElement('span');
+      remaining.className = 'pt-hist-remaining';
+      remaining.textContent = item.finished ? 'Dokoukáno' : 'Zbývá ' + Math.ceil((item.duration - item.position) / 60) + ' min';
+      pic.appendChild(remaining);
+      pic.appendChild(progress);
+    }
     a.appendChild(pic);
     a.appendChild(t);
     row.appendChild(a);

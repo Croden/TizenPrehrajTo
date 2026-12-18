@@ -1,4 +1,5 @@
 import type { RequestError } from './prehrajto';
+import { matchTitle } from '../domain/versionScoring';
 import { normTitle } from '../domain/titleParser';
 import { allRecoCards } from '../features/recommendations/state';
 import { decodeEntities, parseSearchResults } from './prehrajto';
@@ -83,23 +84,8 @@ export function noteFavoriteToggle(link: Element | null, liked: boolean) {
 function isFavoriteMovie(m: import('../domain/types').Movie) {
   const list = favLoadCache();
   if (!list || !list.length || !m) return false;
-  const names = [normTitle(m.title)];
-  if (m.orig && normTitle(m.orig) !== names[0]) names.push(normTitle(m.orig));
-  for (let i = 0; i < list.length; i++) {
-    const v = list[i];
-    let hit = false;
-    for (let j = 0; j < names.length; j++) {
-      if (names[j].length > 2 && v.indexOf(names[j]) !== -1) { hit = true; break; }
-    }
-    if (!hit) continue;
-    // uvádí-li video rok, musí to být rok filmu (Shrek ≠ Shrek 2 2004)
-    const years = v.match(/ (19|20)\d\d /g);
-    if (!years || !m.year) return true;
-    for (let k = 0; k < years.length; k++) {
-      if (years[k].replace(/ /g, '') === m.year) return true;
-    }
-  }
-  return false;
+  const names = [normTitle(m.title), normTitle(m.orig)].filter(name => name.trim());
+  return list.some(title => names.some(name => title.indexOf(name) !== -1) && !!matchTitle(title, m, true));
 }
 
 export function markFavoriteCard(card: import('../features/recommendations/state').Card) {

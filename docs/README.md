@@ -32,7 +32,9 @@ Přihlášení na prehrajto.cz a přístup k TMDB jsou samostatné. Živý vývo
 | `npm run test:all` | Kontrola zdrojů, jednotkové testy, UI, výkon a živé TMDB |
 | `npm run test:packages` | Sestavení a kontrola obsahu IPK a ladicího APK. Vyžaduje [nástroje pro platformy](platformy.md) |
 
-Při změně řazení filmů spusť nejprve `npm test -- domain` a potom `npm run test:ui -- test_badges test_bestfav`. Při ladění celé sady použij třeba `npm run test:ui -- --workers=1 --headed`. Výstup Playwrightu při neúspěchu je v `.test-results/` nebo `.test-results-perf/`. Snímky pro filmovou dlaždici a vánoční scénu uloží `SHOT=/tmp/pt-shots npm run test:ui -- test_movie test_season` do připraveného adresáře.
+Při změně řazení filmů spusť nejprve `npm test -- domain detection` a potom `npm run test:ui -- test_badges test_bestfav test_detection`. Při ladění celé sady použij třeba `npm run test:ui -- --workers=1 --headed`. Výstup Playwrightu při neúspěchu je v `.test-results/` nebo `.test-results-perf/`. Snímky pro filmovou dlaždici a vánoční scénu uloží `SHOT=/tmp/pt-shots npm run test:ui -- test_movie test_season` do připraveného adresáře.
+
+[Katalog detekcí](../tests/unit/video-titles.json) obsahuje 322 odlišných veřejných názvů z výsledků prehrajto.cz z 18. 12. 2026. U každého jsou očekávané značky dostupné přímo v názvu. Jde o regresní kontrolu čtení popisů. Skutečné stopy, přepínání režimů a pokračování ověřují samostatné simulace v [test_detection.js](../tests/test_detection.js). Katalog neobsahuje odkazy na soubory a nepřibaluje se k aplikaci.
 
 ### Přidání regresního testu
 

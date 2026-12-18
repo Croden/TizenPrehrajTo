@@ -8,13 +8,13 @@ Aplikace rozšiřuje existující web prehrajto.cz. Hostitelská stránka dodáv
 | --- | --- | --- |
 | Spuštění a odhalení stránky | [main.ts](../src/main.ts), [lifecycle.ts](../src/core/lifecycle.ts) | dev, launch, restore |
 | Klávesy, fokus, scroll | [core](../src/core/) | remote, scroll, webos, android |
-| Režim doporučení a jazyka | [profile.ts](../src/core/profile.ts), [profileSwitch.ts](../src/features/profileSwitch.ts) | profile, unit/domain |
+| Režim doporučení a jazyka | [profile.ts](../src/core/profile.ts), [profileSwitch.ts](../src/features/profileSwitch.ts) | profile, unit/domain, unit/detection |
 | Změny DOM hostitele | [observeLayout.ts](../src/features/observeLayout.ts), [layout.ts](../src/features/layout.ts) | ui, recycling, bestfav |
 | Řady, sezóny, karty, návrat z hledání | [recommendations](../src/features/recommendations/) | reco, restore, recycling, season, performance |
-| Výběr titulu, verze a parsování titulků | [domain](../src/domain/) | unit/domain |
+| Výběr titulu, verze a parsování titulků | [domain](../src/domain/) | unit/domain, unit/detection |
 | Hledání a práce s oblíbenými | [search](../src/features/search/), [favorites](../src/features/favorites/) | movie, bestfav, badges |
 | Síť, fronty, cache | [services](../src/services/), [storage.ts](../src/core/storage.ts) | scrape, badges, unit/storage |
-| Přehrávač, zvuk a titulky | [player](../src/features/player/) | remote, subs, webos |
+| Přehrávač, zvuk a titulky | [player](../src/features/player/) | remote, subs, detection, webos |
 | Styly obrazovek | [styles](../src/styles/) | ui, movie, season |
 
 ## Od sestavení k prvnímu fokusu
@@ -34,7 +34,7 @@ Konfiguraci tvoří [rows.ts](../src/features/recommendations/rows.ts). Každá 
 
 - `row.movies` uchovává údaje o filmech. `row.views` mapuje indexy v aktuálním okně na skutečné kotvy. Okno má nejvýše 16 sousedů na každou stranu. Při přiblížení k okraji se posune a uvolněné prvky dostanou nový obsah. Šířku vynechaných karet vlevo nahradí `.pt-reco-spacer`.
 - [virtualization.ts](../src/features/recommendations/virtualization.ts) řídí okno a obrázky. [card.ts](../src/features/recommendations/card.ts) obnovuje odkaz, texty, obrázek, srdíčko i štítky. Události jsou registrované na pásu řady.
-- Síťová odpověď se vztahuje k filmu. Pro aktualizaci dostupnosti používej `forEachAvailCard` podle klíče `rok|název`. Uložená reference na původní kotvu může mezitím ukazovat na jiný film. `allRecoCards()` vrací jen aktuálně připojené kotvy.
+- Síťová odpověď se vztahuje k filmu. Pro aktualizaci dostupnosti používej `forEachAvailCard` podle `availKey(movie)` z [modulu stavu](../src/features/recommendations/state.ts). Uložená reference na původní kotvu může mezitím ukazovat na jiný film. `allRecoCards()` vrací jen aktuálně připojené kotvy.
 - Obrázky se načítají pro viditelné a blízké řady s rezervou 500 px. Kolem fokusu se připraví až deset sousedů na každou stranu, u širokých pět. Pozadí čeká 150 ms a kontrola dostupnosti 300 ms.
 - Úložiště dostupnosti slučuje zápisy po dobu 100 ms. Při skrytí nebo opuštění stránky se zbývající změny zapíší hned. Výsledky lze během čekání číst z paměti.
 

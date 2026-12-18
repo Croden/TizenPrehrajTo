@@ -1,7 +1,7 @@
 // ----- nejlepší verze ve výsledcích hledání -----
 // Při hledání z posteru se uloží kontext filmu (název, rok). Stránka
-// hledání pak vybere verzi, kterou by člověk pustil (jazyk dle režimu →
-// kvalita → lajky; jen správný rok/délka, bez dislike a CAM), naklonuje
+// hledání pak vybere verzi, kterou by člověk pustil (jazyk podle režimu →
+// kvalita → lajky, s kontrolou roku, délky a penalizací CAM), naklonuje
 // ji jako první kartu (červený rámeček) a fokus jde rovnou na ni –
 // OK, OK a hraje. Ostatní výsledky zůstávají pod ní.
 // Verze v oblíbených má přednost před výpočtem (ruční korekce: stačí
@@ -14,7 +14,7 @@ export function saveSearchContext(m: import('../../domain/types').Movie) {
   if (!m) return;
   try {
     sessionStorage.setItem(SEARCH_CTX_KEY, JSON.stringify({
-      id: m.id, title: m.title, orig: m.orig, year: m.year, t: Date.now(),
+      id: m.id, title: m.title, orig: m.orig, year: m.year, language: m.language, t: Date.now(),
     }));
   } catch (e) {}
 }

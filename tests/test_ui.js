@@ -57,8 +57,8 @@ test('ui', async ({ browser }) => {
   const YEAR = String(new Date().getFullYear());
   let searchMode = null; // null | počet výsledků s rokem
   let searchFetches = 0;
-  const yearHtml = (n) => `<!doctype html><html><body><main><div id="snippet-videoListing-videoListingWrapper">` +
-    Array.from({ length: n }, (_, i) => `<a class="video--link" href="/x${i}"><h3 class="video__title">Film ${YEAR} CZ ${i}</h3></a>`).join('') +
+  const yearHtml = (n, q) => `<!doctype html><html><body><main><div id="snippet-videoListing-videoListingWrapper">` +
+    Array.from({ length: n }, (_, i) => `<a class="video--link" href="/x${i}"><h3 class="video__title">${q} ${YEAR} CZ ${i}</h3></a>`).join('') +
     `<a class="video--link" href="/old"><h3 class="video__title">Film 2008 CZ</h3></a>` +
     `</div></main></body></html>`;
   await page.route('https://prehrajto.cz/hledej/**', (r) => {
@@ -77,7 +77,7 @@ test('ui', async ({ browser }) => {
         v('Forgotten Island ( Film ) ' + YEAR + ' FullHD CZ tit', '01:48:53', 'dislike', '-1') +
         v('Film ' + YEAR + ' trailer CZ', '02:10', 'like', '15') + `</div>` });
     }
-    return r.fulfill({ contentType: 'text/html; charset=utf-8', body: yearHtml(searchMode) });
+    return r.fulfill({ contentType: 'text/html; charset=utf-8', body: yearHtml(searchMode, decodeURIComponent(new URL(r.request().url()).pathname.slice(8))) });
   });
 
   // 1. načítání: stránka schovaná, dokud se layout neusadí
@@ -235,7 +235,7 @@ test('ui', async ({ browser }) => {
     const fresh = new Set();
     cs.forEach((c) => {
       const t = c.querySelector('.pt-reco-title').textContent;
-      const e = m[year + '|' + t];
+      const e = m['tmdb:' + c.__ptMovie.id];
       const b = c.querySelector('.pt-reco-badge');
       if (e && e.n === 2) { cached++; if (!b || b.textContent !== 'Novinka') bad++; } else fresh.add(t);
     });

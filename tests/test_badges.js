@@ -139,9 +139,9 @@ test('badges', async ({ browser }) => {
   await page.waitForTimeout(150);
   ok('rychle přes kartu = žádný fetch', !queries.includes(old.title));
   await page.waitForFunction(k => JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}')[k],
-    old.year + '|' + old.title);
+    'tmdb:' + old.id);
   ok('po 300 ms fokusu fetch', queries.includes(old.title));
-  const entry = await page.evaluate((k) => JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))[k], old.year + '|' + old.title);
+  const entry = await page.evaluate((k) => JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))[k], 'tmdb:' + old.id);
   ok('starší film s CZ dabingem: uloženo n=1 d=1', entry && entry.n === 1 && entry.d === 1, JSON.stringify(entry));
   b = await badgesOf(`m.title === ${JSON.stringify(old.title)}`);
   ok('starší film s dabingem bez badge', !b.ribbon && !b.news, JSON.stringify(b));
@@ -151,8 +151,8 @@ test('badges', async ({ browser }) => {
     const cache = JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}');
     const c = Array.from(document.querySelectorAll('.pt-reco-row--wide .pt-reco-card'))
       .find((x) => x.__ptMovie.year && x.__ptMovie.year !== year && x.__ptMovie.title !== used &&
-        x !== document.activeElement && !cache[x.__ptMovie.year + '|' + x.__ptMovie.title]);
-    return { title: c.__ptMovie.title, year: c.__ptMovie.year };
+        x !== document.activeElement && !cache['tmdb:' + x.__ptMovie.id]);
+    return { title: c.__ptMovie.title, year: c.__ptMovie.year, id: c.__ptMovie.id };
   }, { year: YEAR, used: old.title });
   blockedTitles.add(blocked.title);
   await focusTitle(blocked.title);
@@ -160,7 +160,7 @@ test('badges', async ({ browser }) => {
   await page.waitForFunction(title => Array.from(document.querySelectorAll('.pt-reco-card'))
     .some(c => c.__ptMovie.title === title && c.querySelector('.pt-reco-dot--missing')), blocked.title);
   blockedTitles.delete(blocked.title);
-  const bEntry = await page.evaluate((k) => JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))[k], blocked.year + '|' + blocked.title);
+  const bEntry = await page.evaluate((k) => JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))[k], 'tmdb:' + blocked.id);
   b = await badgesOf(`m.title === ${JSON.stringify(blocked.title)}`);
   ok('omezená odpověď webu se neuloží ani neukáže jako Nedostupné', queries.includes(blocked.title) && !bEntry && !b.ribbon, JSON.stringify({ bEntry, b }));
 
@@ -170,15 +170,15 @@ test('badges', async ({ browser }) => {
     const cache = JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}');
     const c = Array.from(document.querySelectorAll('.pt-reco-group:not(.pt-reco-group--hidden) .pt-reco-card'))
       .find((x) => x.__ptMovie.year && x.__ptMovie.year !== year && !used.includes(x.__ptMovie.title) &&
-        x !== document.activeElement && !cache[x.__ptMovie.year + '|' + x.__ptMovie.title]);
-    return { title: c.__ptMovie.title, year: c.__ptMovie.year };
+        x !== document.activeElement && !cache['tmdb:' + x.__ptMovie.id]);
+    return { title: c.__ptMovie.title, year: c.__ptMovie.year, id: c.__ptMovie.id };
   }, { year: YEAR, used: [old.title, blocked.title] });
   customResults.set(zero.title, []);
   await focusTitle(zero.title);
   // limiter může být po testu omezení ještě v pauze – počkat na 1. dotaz
   await expect.poll(() => queries.includes(zero.title), { intervals: [50, 100] }).toBe(true);
   await page.waitForTimeout(150);
-  const zKey = zero.year + '|' + zero.title;
+  const zKey = 'tmdb:' + zero.id;
   const z1 = await page.evaluate((k) => (JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k], zKey);
   b = await badgesOf(`m.title === ${JSON.stringify(zero.title)}`);
   ok('první prázdné hledání se neuloží ani neukáže', queries.filter((q) => q === zero.title).length === 1 && !z1 && !b.ribbon,
@@ -200,8 +200,8 @@ test('badges', async ({ browser }) => {
     all.forEach((x) => { count[x.__ptMovie.title] = (count[x.__ptMovie.title] || 0) + 1; });
     return all
       .filter((x) => x.__ptMovie.year && x.__ptMovie.year !== year && !used.includes(x.__ptMovie.title) &&
-        count[x.__ptMovie.title] === 1 && x !== document.activeElement && !cache[x.__ptMovie.year + '|' + x.__ptMovie.title])
-      .slice(0, 3).map((x) => ({ title: x.__ptMovie.title, year: x.__ptMovie.year }));
+        count[x.__ptMovie.title] === 1 && x !== document.activeElement && !cache['tmdb:' + x.__ptMovie.id])
+      .slice(0, 3).map((x) => ({ title: x.__ptMovie.title, year: x.__ptMovie.year, id: x.__ptMovie.id }));
   }, { year: YEAR, used: [old.title, blocked.title] });
   const [noMark, yearOff, subsOnly] = two;
   customResults.set(noMark.title, [noMark.title + ' ' + noMark.year + ' 1080p', noMark.title + ' ' + noMark.year + ' CZ tit']);
@@ -210,7 +210,7 @@ test('badges', async ({ browser }) => {
   for (const m of two) {
     await focusTitle(m.title);
     await page.waitForFunction((k) => !!(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k],
-      m.year + '|' + m.title, { timeout: 15000 });
+      'tmdb:' + m.id, { timeout: 15000 });
   }
   const ribbonOf = async (title) => { const x = await badgesOf(`m.title === ${JSON.stringify(title)}`); return x.ribbon ? x.ribbon.text : null; };
   ok('verze bez označení jazyka = může mít dabing (ne „Bez dabingu")', await ribbonOf(noMark.title) === null, noMark.title);
@@ -225,7 +225,7 @@ test('badges', async ({ browser }) => {
   const cur = await page.evaluate((year) => {
     const c = Array.from(document.querySelectorAll('.pt-reco-row--boxed .pt-reco-card'))
       .find((x) => x.__ptMovie.year === year && x !== document.activeElement);
-    return { title: c.__ptMovie.title, orig: c.__ptMovie.orig, year: c.__ptMovie.year };
+    return { title: c.__ptMovie.title, orig: c.__ptMovie.orig, year: c.__ptMovie.year, id: c.__ptMovie.id };
   }, YEAR);
   customResults.set(cur.title, [
     cur.title + ' 2008 CZ dabing 1080p',
@@ -242,7 +242,7 @@ test('badges', async ({ browser }) => {
     await ready(page);
     await page.evaluate(({ film, entry, trending }) => {
       const cache = JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}');
-      const key = film.year + '|' + film.title;
+      const key = 'tmdb:' + film.id;
       if (entry) cache[key] = { n: entry.n, d: entry.d, t: Date.now() - entry.age };
       else delete cache[key];
       localStorage.setItem('tizenprehrajto.avail5', JSON.stringify(cache));
@@ -254,8 +254,8 @@ test('badges', async ({ browser }) => {
   await reopen(cur);
   await focusTitle(cur.title);
   await page.waitForFunction((k) => !!(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k],
-    cur.year + '|' + cur.title, { timeout: 20000 });
-  const curEntry = await page.evaluate((k) => JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))[k], cur.year + '|' + cur.title);
+    'tmdb:' + cur.id, { timeout: 20000 });
+  const curEntry = await page.evaluate((k) => JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))[k], 'tmdb:' + cur.id);
   ok('letošní: dabing jiného roku/bez roku/pokračování se nepočítá, „cztit" = titulky → „Bez dabingu"',
     await ribbonOf(cur.title) === 'Bez dabingu' && curEntry && curEntry.n === 2 && curEntry.d === 0, cur.title + ' ' + JSON.stringify(curEntry));
 
@@ -304,8 +304,8 @@ test('badges', async ({ browser }) => {
     const cache = JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}');
     const c = Array.from(document.querySelectorAll('.pt-reco-row--wide .pt-reco-card'))
       .find((x) => x.__ptMovie.year && x.__ptMovie.year !== year && x !== document.activeElement &&
-        x.__ptMovie.title !== skip && !cache[x.__ptMovie.year + '|' + x.__ptMovie.title]);
-    return { title: c.__ptMovie.title, year: c.__ptMovie.year };
+        x.__ptMovie.title !== skip && !cache['tmdb:' + x.__ptMovie.id]);
+    return { title: c.__ptMovie.title, year: c.__ptMovie.year, id: c.__ptMovie.id };
   }, { year: YEAR, skip: blocked.title });
   let dot = await dotOf(fresh.title);
   ok('nezjištěný titul: šedý puntík vlevo dole', dot && dot.bg === 'rgb(136, 136, 136)' && dot.left === 8 && dot.bottom === 8 && dot.w === 12, JSON.stringify(dot));
@@ -317,7 +317,7 @@ test('badges', async ({ browser }) => {
   release();
   ok('během hledání žlutý puntík', dot && dot.bg === 'rgb(255, 180, 0)', JSON.stringify(dot));
   await page.waitForFunction((k) => !!(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k],
-    fresh.year + '|' + fresh.title, { timeout: 15000 });
+    'tmdb:' + fresh.id, { timeout: 15000 });
   ok('po načtení puntík zmizí', await dotOf(fresh.title) === null);
   ok('titul z cache je bez puntíku', await dotOf(old.title) === null);
 

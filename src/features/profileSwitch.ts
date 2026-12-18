@@ -1,3 +1,4 @@
+import { refreshHistory } from './favorites/history';
 import { adultMode, toggleProfile } from '../core/profile';
 import { resetRecoForProfile } from './recommendations/index';
 import { injectBestPick } from './search/best';
@@ -19,8 +20,8 @@ export function applyProfile(fromHistory = false) {
   const button = document.getElementById('pt-profile-switch');
   if (button) reflectMode(button);
   resetRecoForProfile(fromHistory);
+  refreshHistory();
   if (document.body.classList.contains('pt-search')) {
-    document.querySelector('.video-wrapper.pt-best')?.remove();
     injectBestPick();
   }
 }

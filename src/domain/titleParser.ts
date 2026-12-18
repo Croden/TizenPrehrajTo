@@ -5,47 +5,45 @@ export function normTitle(str?: string) {
   if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return ' ' + s.replace(/[^a-z0-9]+/g, ' ').replace(/^\s+|\s+$/g, '') + ' ';
 }
-const MOVIE_QUERY_NOISE = /(^| )(cz|sk|en|eng|dabing|dab|titulky|tit|cztit|cztitulky|czsub|czsubs|sktit|czdab|skdab|cesky|ceske|cele|cely|film|1080p|720p|2160p|480p|4k|uhd|fhd|hd|hdrip|webrip|webdl|web|bluray|brrip|dvdrip|x264|x265|h264|hevc)(?= |$)/g;
-
-// „Shrek 2 (2004) CZ dabing 1080p" → {title: 'shrek 2', year: '2004'}
-export function cleanMovieQuery(q: string) {
-  let s = normTitle(q);
-  let year = null;
-  const ym = / (19\d{2}|20\d{2}) /.exec(s);
-  if (ym && s.replace(ym[0], ' ').replace(/\s+/g, '') !== '') {
-    year = ym[1];
-    s = s.replace(ym[0], ' ');
-  }
-  s = s.replace(MOVIE_QUERY_NOISE, ' ').replace(MOVIE_QUERY_NOISE, ' ');
-  return { title: s.replace(/\s+/g, ' ').replace(/^ | $/g, ''), year: year };
-}
-// řez u označení dílu seriálu (S01E05, 1x05, serie, díl…)
-const SERIES_CUT = /(^| )(s\d{1,2}(e\d{1,3})?|e\d{1,3}|\d{1,2}x\d{1,3}|serie|season|dil|dily|epizoda|epizody|ep)(?= |$)/;
-
-// název videa → {title, year}: před rokem, před dílem seriálu a do
-// prvního „šumu" (cz, dabing, 1080p…) – za ním bývá jen kvalita
-// a přezdívka uploadera.
-//   „Sám doma 1 (1990) - CZ Dabing. Top2026" → sam doma 1 | 1990
-//   „#Avengers_Endgame_Encore_(2026)_CZ_DABING" → avengers endgame encore | 2026
-export function videoTitleQuery(name: string) {
-  let s = normTitle(name);
-  let year = null;
-  const ym = / (19\d{2}|20\d{2}) /.exec(s);
-  if (ym && ym.index > 0) {
-    year = ym[1];
-    s = s.slice(0, ym.index + 1);
-  }
-  const sm = SERIES_CUT.exec(s);
-  if (sm && sm.index > 0) s = s.slice(0, sm.index + 1);
-  MOVIE_QUERY_NOISE.lastIndex = 0;
-  const nm = MOVIE_QUERY_NOISE.exec(s);
-  MOVIE_QUERY_NOISE.lastIndex = 0;
-  if (nm && nm.index > 0) s = s.slice(0, nm.index + 1);
-  return { title: s.replace(/\s+/g, ' ').replace(/^ | $/g, ''), year: year };
-}
+const METADATA = / (cz|cze|cs|sk|svk|en|eng|dabing|dab|titulky|tit|cztit|cztitulky|czsub|czsubs|sktit|czdab|czdabin|czdabing|czen|czsk|skcz|kinorip|skdab|cesky dabing|ceske titulky|s ceskymi titulky|cesky|1080p?|720p|2160p|480p|4k|uhd|fhd|hd|hdr|hdrip|webrip|webdl|web dl|web rip|blu ray|bluray|brrip|dvdrip|x264|x265|h264|hevc|mkv|avi|mp4|cam|camrip|extended|remaster|director s cut|dolby vision|dual|multi|bez dabingu|bez titulku|original)(?= )/;
+const SERIES_CUT = / (s\d{1,2}(?: ?e\d{1,3})?|e\d{1,3}|\d{1,2}x\d{1,3}|(?:serie|season|dil|dily|epizoda|epizody|ep) ?\d{1,3}|\d{1,3} (?:dil|serie|epizoda)) /;
 
 export function isSeriesEpisode(name: string) {
   return SERIES_CUT.test(normTitle(name));
+}
+
+// Rok v závorkách má přednost. První slovo může být samotný název
+// (1917, 2001), další číslo jeho součástí (Blade Runner 2049).
+function parseTitle(name: string) {
+  const s = normTitle(name);
+  const explicit = /[(\[]\s*((?:19|20)\d\d)\s*[)\]]/.exec(name);
+  const years = / ((?:19|20)\d\d)(?= )/g;
+  let year = null;
+  let end = s.length;
+  let match;
+  while ((match = years.exec(s))) {
+    if (!match.index || (explicit && match[1] !== explicit[1])) continue;
+    if (!explicit && +match[1] > new Date().getFullYear() + 1) continue;
+    year = match[1];
+    end = match.index;
+  }
+  const episode = SERIES_CUT.exec(s);
+  if (episode && episode.index) end = Math.min(end, episode.index);
+  // Hledáme až za prvním slovem, aby „Český sen“ zůstal celý.
+  const start = s.indexOf(' ', 1);
+  const noise = METADATA.exec(s.slice(start));
+  if (noise) end = Math.min(end, start + noise.index);
+  return { title: s.slice(0, end).trim(), year };
+}
+
+export const cleanMovieQuery = parseTitle;
+export const videoTitleQuery = parseTitle;
+
+const ROMAN: Record<string, string> = { ii:'2', iii:'3', iv:'4', v:'5', vi:'6', vii:'7', viii:'8', ix:'9', x:'10' };
+export function titleKey(title: string) {
+  return normTitle(title).trim()
+    .replace(/ (ii|iii|iv|vi|vii|viii|ix)(?= |$)/g, (_, n) => ' ' + ROMAN[n])
+    .replace(/ (v|x)$/, (_, n) => ' ' + ROMAN[n]);
 }
 
 // dotazy od nejpřesnějšího: celý název, pak bez posledních slov

@@ -71,7 +71,7 @@ test('scrape', async ({ browser }) => {
   const retried = reqs.some((r, i) => i > i429 && r.q === q429 && r.status === 200);
   const e429 = await page.evaluate((q) => {
     const c = Array.from(document.querySelectorAll('.pt-reco-card')).find((x) => x.__ptMovie.title === q);
-    return (JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[c.__ptMovie.year + '|' + q];
+    return (JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))['tmdb:' + c.__ptMovie.id];
   }, q429);
   ok('titul s 429 se zopakoval a uložil správně', retried && e429 && e429.n >= 1, q429 + ' ' + JSON.stringify(e429));
   ok('nic nebylo uloženo jako Nedostupné kvůli 429', await page.evaluate(() =>

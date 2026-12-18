@@ -39,13 +39,21 @@ Animují se pouze transformace a průhlednost na HTML obalech. Sníh v pásu zů
 
 Od 1.16.0 se mezi hledáním a výpisem může zobrazit `#pt-movie` s plakátem, hodnocením, délkou, žánry, popisem, režií, obsazením a pozadím. Výběr z doporučení předává ID filmu pro dotaz na detail včetně údajů o tvůrcích a hercích. Při ručním hledání musí po očištění dotazu souhlasit český nebo původní název. `layoutSettled` čeká na detail jen do limitu odhalení stránky. Šířka `calc(100% - 32px)` zarovnává dlaždici s náhledy.
 
-Od 1.17.0 se po 250 ms na videu v oblíbených, sledovaných nebo historii hledá přes `/search/multi` vhodné pozadí. [Zpracování názvů](../src/domain/titleParser.ts) odstraňuje rok, označení dílu a údaje jako jazyk či rozlišení. Potom zkouší dotaz zkrátit nejvýše o dvě slova. Jediné slovo smí zůstat jen po odebrání čísla. Při přesné shodě rozhodne rok a počet hlasů. Nenalezený film pozadí skryje. Cache `tizenprehrajto.tmdbVideo2` drží i neúspěšné výsledky, nejvýše 400 položek. Při změně algoritmu zvyš verzi klíče.
+Od 1.17.0 se po 250 ms na videu v oblíbených, sledovaných nebo historii hledá přes `/search/multi` vhodné pozadí. [Zpracování názvů](../src/domain/titleParser.ts) odstraňuje rok, označení dílu a údaje jako jazyk či rozlišení. Potom zkouší dotaz zkrátit nejvýše o dvě slova. Jediné slovo smí zůstat jen po odebrání čísla. Při přesné shodě rozhodne rok a počet hlasů. Nenalezený film pozadí skryje. Cache `tizenprehrajto.tmdbVideo3` drží i neúspěšné výsledky, nejvýše 400 položek. Při změně algoritmu zvyš verzi klíče.
 
 U videí se na fokus po 500 ms střídají náhledy načtené z `data-src`. Po opuštění se vrátí první snímek. Pokud je nad kartou myš, ovládání zůstává webu.
 
+### Rozpoznání verze od 1.24.0
+
+Název, rok a epizody zpracovává [titleParser.ts](../src/domain/titleParser.ts). Rok v závorce má přednost. Číslo na začátku názvu může označovat samotný film. „1917 (2019)“ proto znamená film 1917 z roku 2019. [Párování](../src/domain/versionScoring.ts) vyžaduje shodu českého, původního nebo známého alternativního názvu. Při hledání má detail z TMDB ve stejné odpovědi i alternativní názvy pro Česko, Slovensko, USA a Británii. Rok sám nestačí. Starší film může mít rok posunutý o jeden rok nebo neuvedený. Nové filmy potřebují rok. Seriálové díly, trailery a bonusy se do dostupnosti filmu nezapočítají.
+
+Pokud známe délku z TMDB, běžná verze musí trvat přibližně 65 až 145 % uvedené délky. Jinak při známé délce souboru platí minimum 40 minut. Reálné délky porovnáváme v sekundách. Při neznámé délce souboru se toto kritérium vynechá.
+
+[Údaje o verzi](../src/domain/videoInfo.ts) jsou odhady z názvu. CZ u titulků samo o sobě neznamená český zvuk. U dabingu rozlišujeme výslovně označené oficiální, amatérské a AI verze. Technický popisek může uvádět rozlišení, zdroj, kodek, HDR, 3D, zvuk, edici a druh titulků. Přibližný celkový datový tok vychází z velikosti souboru a délky. Dvě selhání dekódování nebo nepodporovaného zdroje ve stejném formátu sníží jeho skóre na tomto zařízení na 30 dní. Klíčem je kodek, rozlišení a dynamický rozsah. Zaznamenává se nejvýše jedna chyba na otevření videa. Přehrání záznam smaže, chyby sítě se nepočítají.
+
 ### Nejlepší verze a srdíčko od 1.22.0
 
-Při hledání z posteru [výběr nejlepší verze](../src/features/search/best.ts) naklonuje vítěznou kartu na začátek. V dětském režimu má přednost český dabing a ruční hledání pořadí výsledků webu zachová. V režimu pro dospělé mají přednost české titulky podle názvu videa, poté titulky bez bližšího označení a následně dabing. Výběr se uplatní i při ručním hledání se shodou názvu a případného roku. Při stejné jazykové preferenci rozhoduje rozlišení a hodnocení. Záznamům z kina ubírá body.
+Při hledání z posteru [výběr nejlepší verze](../src/features/search/best.ts) naklonuje vítěznou kartu na začátek. V dětském režimu má přednost český dabing a ruční hledání pořadí výsledků webu zachová. V režimu pro dospělé mají přednost české titulky podle názvu videa, poté titulky bez bližšího označení, slovenské titulky a následně dabing. Výběr se uplatní i při ručním hledání se shodou názvu a případného roku. Při stejné jazykové preferenci rozhoduje rozlišení a hodnocení. Záznamům z kina ubírá body.
 
 Oblíbená verze dostává 10 000 bodů navíc. U stejného filmu může chybět rok, jiný rok je vyloučený. Ruční volba má přednost i přes záporné hodnocení nebo nahrávku z kina. Rozhodují normalizované odkazy uložené v `tizenprehrajto.favHrefs`. Seznam i `favTitles` se při otevření obnovují nejvýše jednou za šest hodin. První stránku lze převzít z DOM, další se načítají ve volných chvílích.
 
@@ -62,11 +70,17 @@ V listopadu 2026 web umožnil přibližně 29 dotazů za klouzavých 60 sekund p
 
 Fokus má přednost a může použít celý limit. Další stránky oblíbených čekají na prázdnou frontu pozadí. Po 429 se pokus z okna odečte a následuje pauza od 10 sekund s postupným zdvojnásobením do 60 sekund. Chybějící kontejner výpisu znamená omezení webu. Prázdný výpis s kontejnerem se před uložením ověří ještě jednou. Při ručním hledání se omezení projeví zprávou s odpočtem. Testy zkracují čas přes `window.__PT_SCRAPE__`, diagnostiku fronty zapne hodnota `1` v `tizenprehrajto.debug`.
 
-Dostupnost se ukládá do `tizenprehrajto.avail5` pod klíčem `rok|název` s limitem 4 000 položek. Na pozadí se hledají pouze dosud neověřené letošní filmy. Po 300 ms fokusu se zjišťují i starší tituly a znovu kontrolují nedostupné filmy nebo filmy bez dabingu po uplynutí dne. Výsledek s dabingem se automaticky neobnovuje. Šedý puntík značí neznámý stav a žlutý probíhající dotaz. Po dokončení puntík zmizí.
+Dostupnost má v `tizenprehrajto.avail5` limit 4 000 položek. Klíčem je `tmdb:<id>`, staré záznamy `rok|název` lze dál číst. Nové výsledky obsahují počet použitelných verzí, údaje o jazyku, nejlepší známé odkazy pro oba režimy a dostupné údaje z detailu. Shody v běžném otevřeném hledání cache aktualizují bez nového dotazu. Při výslovné zprávě o smazání uloženého videa se jeho záznam zneplatní.
+
+Na pozadí se vyhledávají jen dosud neověřené letošní filmy. Přepnutí režimu zruší čekající kontroly předchozí nabídky. Po 300 ms fokusu se zjišťují i starší tituly. Bez preferované verze se při fokusu kontrola opakuje po dni, s ní po 60 dnech. Šedý puntík značí neznámý stav a žlutý probíhající dotaz.
+
+Na vybraném posteru se ukazuje rozlišení a jazyk nejlepší známé verze spolu s počtem výsledků. Pásky upozorňují na nedostupnost, špatnou kvalitu, slovenštinu nebo chybějící češtinu. Dětský režim upozorňuje na chybějící dabing, dospělý na pouhý dabing. Nejistý jazyk kategorické tvrzení potlačí. Štítek „Doporučené“ vyžaduje trend týdne, hodnocení alespoň 7 a preferovaný jazyk podle režimu.
 
 ## Přehrávání a titulky
 
-První událost `play` uloží video do historie, která drží posledních 20 položek. Pauza a posun o deset sekund zobrazí ovládací lištu. Channel nahoru cyklí zvukové stopy, Channel dolů titulky včetně vypnutí.
+Historie uchovává 20 posledních videí pro každý režim. Původní `tizenprehrajto.history` zůstává dětskému režimu, dospělý používá `tizenprehrajto.history.adult`. Pozice se ukládá při přehrávání po 15 sekundách, při pauze, dokončení, skrytí a opuštění stránky. Od 20 sekund do 95 % délky video pokračuje s pětisekundovým přesahem. Šipka nahoru ho vrátí na začátek. Dokoukané video se příště spustí od začátku.
+
+[Volba stop](../src/domain/tracks.ts) využívá dostupné zvukové a titulkové stopy. Dětský režim vybírá češtinu, případně slovenštinu, a u těchto zvukových stop ponechá jen vynucené titulky. Dospělý preferuje originální zvuk s českými, případně slovenskými titulky. Bez vhodných titulků volí český zvuk, je-li k dispozici. Výběr Channel nahoru a dolů má přednost. Volby jsou v `tizenprehrajto.tracks` pro konkrétní režim a cestu videa, nejvýše 120 položek. Při výpadku automaticky vybraných titulků se vyzkouší další vhodná možnost.
 
 Od 1.16.0 mod stahuje titulky sám, protože některé TV nepřehrají nativní VTT z jiné domény. Zdroje hledá ve `window.sources.tracks`, `window.tracks` a prvcích `track`. VTT a SRT čte jako UTF-8 se zálohou Windows-1250. Podle `currentTime` kreslí text do `#pt-subs` a vypíná souběžné stopy webu. Zachovej velikost 36 px, bílou barvu, tmavý obrys a jemné podložení. Text vytvářej přes DOM pouze se značkami `i`, `b` a `u`. Obsah souboru titulků nikdy nevkládej přes `innerHTML`.
 

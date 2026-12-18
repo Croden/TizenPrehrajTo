@@ -36,7 +36,7 @@ interface TrackSource {
   default?: boolean;
 }
 type AudioTracks = ArrayLike<{ enabled: boolean; label: string; language: string }>;
-interface HTMLVideoElement { audioTracks?: AudioTracks }
+interface HTMLVideoElement { audioTracks?: AudioTracks & Partial<EventTarget> }
 interface Element {
   __ptOrder?: number;
   __ptPre?: boolean;

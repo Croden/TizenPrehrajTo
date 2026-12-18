@@ -4,7 +4,7 @@ import type { Position } from '../../domain/types';
 import { firstVideoLink } from '../../core/dom';
 import { focusEl } from '../../core/navigation';
 import { RECO_INSTANT, scrollStripToCard, scrollWindowToCard, smoothScrollWindowTo } from '../../core/scroll';
-import { loadTrending, trackAvailability } from '../../services/availability';
+import { cancelAvailabilityQueue, loadTrending, trackAvailability } from '../../services/availability';
 import { loadFavorites } from '../../services/favorites';
 import { TMDB_LS_KEY, decryptTmdbKey, getTmdbKey, tmdbFetch } from '../../services/tmdb';
 import { hideRecoBackdrop } from '../backdrop';
@@ -139,6 +139,7 @@ export function resetRecoForProfile(focusFirst = false) {
   const rows = document.getElementById('pt-reco-rows');
   if (!rows) return;
   cancelRestore();
+  cancelAvailabilityQueue();
   allRecoCards().forEach(unregister);
   recoState.length = 0;
   recoGroups = [];

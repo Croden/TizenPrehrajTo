@@ -1,3 +1,4 @@
+import { restartVideo } from '../features/favorites/history';
 import type { Card } from '../features/recommendations/state';
 import { autoResolveFavDialog, markExisting, snapshotBoxes } from '../features/favorites/dialog';
 import { cycleAudio, cycleSubtitles, seek, togglePlay } from '../features/player/player';
@@ -72,6 +73,7 @@ export function onKeyDown(e: KeyboardEvent) {
     case KEY.DOWN:
       if (type === 'video' && !dialog) {
         e.preventDefault();
+        if (code === KEY.UP && !e.repeat) restartVideo();
         return;
       }
       e.preventDefault();

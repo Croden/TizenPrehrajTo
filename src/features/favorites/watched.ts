@@ -9,7 +9,7 @@ import { hideRecoBackdrop, showRecoBackdrop } from '../backdrop';
 // stránkou jako v doporučeních, jinak se backdrop schová. Výsledky
 // (i „nic") v localStorage, ať se stejné video nehledá znovu.
 const WATCHED_DWELL_MS = 250;
-const WATCHED_CACHE_KEY = 'tizenprehrajto.tmdbVideo2';
+const WATCHED_CACHE_KEY = 'tizenprehrajto.tmdbVideo3';
 const WATCHED_CACHE_MAX = 400;
 let watchedCache: Record<string, string> | null = null;
 let watchedToken = 0;
@@ -17,7 +17,7 @@ let watchedToken = 0;
 function watchedCacheLoad() {
   if (watchedCache) return watchedCache;
   try {
-    localStorage.removeItem('tizenprehrajto.tmdbVideo'); // starší verze hledání
+    localStorage.removeItem('tizenprehrajto.tmdbVideo2'); // starší verze hledání
     const data = JSON.parse(localStorage.getItem(WATCHED_CACHE_KEY) || 'null');
     watchedCache = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
   } catch (e) { watchedCache = {}; }

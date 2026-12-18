@@ -1,32 +1,19 @@
+import { adultMode } from '../core/profile';
+import { compatibilityPenalty } from './playbackFeedback';
 import { persistentMap } from '../core/storage';
-import type { Movie, Availability } from '../domain/types';
-import { currentYear, evaluateVersions } from '../domain/versionScoring';
+import type { Movie, Availability, Video } from '../domain/types';
+import { currentYear, summarizeVersions, warningFor } from '../domain/versionScoring';
 import { setCardBadge } from '../features/recommendations/badges';
 import { allRecoCards, availKey, forEachAvailCard, type Card } from '../features/recommendations/state';
 import { fetchSearchResults } from './prehrajto';
 import { scrapeAcquire, scrapeLog, setBackgroundCheck } from './rateLimiter';
 import { getTmdbKey, tmdbFetch } from './tmdb';
 
-// ----- dostupnost a dabing -----
-// Z výsledků hledání se vyberou použitelné verze filmu (rok/název,
-// délka ≥ 40 min, ne záporné hodnocení) a u nich se pozná český dabing.
-//   výsledky se ukládají natrvalo (klíč rok|název) a ukazují se hned
-//     z cache; na pozadí se nic neobnovuje (šetří limit, 429)
-//   letošní filmy: chybějící výsledek → fronta na pozadí hned po
-//     vykreslení
-//   starší filmy: zjišťují se jen po AVAIL_DWELL_MS fokusu
-//   fokus ≥ 300 ms: check na začátek fronty, pokud výsledek chybí,
-//     nebo je „Nedostupné"/„Bez dabingu" a starší než den (dostupný
-//     s dabingem se už nikdy neobnovuje)
-//   vše jde přes limiter dotazů (viz výše)
-// Puntík vlevo dole na posteru: šedý = výsledek ještě není, žlutý =
-// právě se hledá, žádný = načteno.
-// Badge: 0 verzí → páska „Nedostupné" (červená), verze bez CZ dabingu →
-// páska „Bez dabingu" (tmavá, nenápadná), letošní s 1–3 verzemi → „Novinka",
-// trend týdne + hodnocení ≥ 7 + CZ dabing → „Doporučené" (žlutá).
+// Jedna položka pro oba režimy. Starší záznamy rok|název zůstanou
+// čitelné až do prvního nového výsledku se známým TMDB ID.
 const AVAIL_FEW = 3;
-const AVAIL_CACHE_KEY = 'tizenprehrajto.avail5'; // v5: nejdřív relevantní verze, pak dabing
-const AVAIL_REFRESH = 24 * 60 * 60 * 1000; // fokus ≥ 300 ms obnoví nedostupný/bez dabingu starší než den
+const AVAIL_CACHE_KEY = 'tizenprehrajto.avail5';
+const AVAIL_REFRESH = 24 * 60 * 60 * 1000;
 export const AVAIL_DWELL_MS = 300;
 const AVAIL_MAX_ENTRIES = 4000;
 const AVAIL_RETRY_DELAY = 60 * 1000; // síťová chyba → znovu za minutu
@@ -37,7 +24,7 @@ const AVAIL_START_DELAY = 1000;
 const RECO_MIN_VOTE = 7;
 const cache = persistentMap<Availability>(AVAIL_CACHE_KEY, AVAIL_MAX_ENTRIES);
 export const flushAvailability = cache.flush;
-const availJobs: Record<string, { movie: Movie; user?: boolean; zeroChecked?: boolean; retries?: number; blocks?: number }> = {};
+const availJobs: Record<string, { movie: Movie; user?: boolean; zeroChecked?: boolean; retries?: number; blocks?: number; cancelled?: boolean }> = {};
 const availQueue: string[] = []; // klíče čekající na fetch (fokus na začátek)
 setBackgroundCheck(() => availQueue.length > 0);
 const availRunning: Record<string, boolean> = {}; // key -> true, právě běží hledání (žlutý puntík)
@@ -48,24 +35,57 @@ let availStartTimer: number = 0;
 
 
 function availCacheGet(m: Movie) {
-  return cache.get(availKey(m));
+  return cache.get(availKey(m)) || cache.get(m.year + '|' + m.title);
 }
 
-function availCacheSet(m: Movie, result: { n: number; d: number }) {
-  return cache.set(availKey(m), { n: result.n, d: result.d, t: Date.now() });
+function availCacheSet(m: Movie, items: Video[], fromSearch = false) {
+  const prior = availCacheGet(m);
+  const movie = Object.assign({}, m, { runtime: m.runtime || prior?.runtime, aliases: m.aliases || prior?.aliases });
+  const result = summarizeVersions(items, movie, compatibilityPenalty);
+  if (fromSearch && !result.n) return;
+  return cache.set(availKey(m), Object.assign(result, { runtime: movie.runtime, aliases: movie.aliases, t: Date.now() }));
+}
+
+// Skutečné výsledky hledání jsou čerstvější než cache. Prázdná stránka,
+// omezení ani neznámý formát HTML nesmí zneplatnit dřívější úspěch.
+export function updateFromSearch(m: Movie, items: Video[]) {
+  if (m.id && m.year && items.length && !location.search && document.getElementById('snippet-videoListing-videoListingWrapper')) {
+    availCacheSet(m, items, true);
+  }
+}
+
+export function invalidateDeletedVideo() {
+  const notice = document.querySelector('main h1, main .alert, main .callout');
+  if (!notice || !/video (?:bylo |je )?(?:smazáno|odstraněno|neexistuje)|video nebylo nalezeno/i.test(notice.textContent || '')) return;
+  const path = location.pathname.replace(/\/+$/, '');
+  cache.removeWhere(entry => [entry.kids, entry.adult].some(choice => !!choice?.href && choice.href.replace(/\/+$/, '') === path));
+  cache.flush();
+}
+
+export function cancelAvailabilityQueue() {
+  availQueue.length = 0;
+  for (const key of Object.keys(availJobs)) {
+    if (!availRunning[key]) delete availJobs[key];
+    else availJobs[key].cancelled = true;
+  }
+}
+
+export function reloadAvailability() {
+  cache.reload();
+  allRecoCards().forEach(bindAvailability);
 }
 
 function applyAvailability(card: Card, entry: Availability) {
   const m = card.__ptMovie;
-  let ribbon = null;
-  let ribbonKind = null;
-  if (entry.n === 0) { ribbon = 'Nedostupné'; ribbonKind = 'red'; }
-  else if (!entry.d) { ribbon = 'Bez dabingu'; ribbonKind = 'dark'; }
-  // nedostupný titul je ztlumený (tmavé pozadí + opacity, viz CSS)
+  const ribbon = warningFor(entry, adultMode);
   card.classList.toggle('pt-reco-card--unavailable', entry.n === 0);
-  setCardBadge(card, 'ribbon', ribbon, ribbonKind);
+  setCardBadge(card, 'ribbon', ribbon || null, entry.n ? 'dark' : 'red');
   setCardBadge(card, 'new', m.year === currentYear() && entry.n > 0 && entry.n <= AVAIL_FEW ? 'Novinka' : null, 'red');
-  setCardBadge(card, 'reco', entry.d > 0 && m.vote >= RECO_MIN_VOTE && isTrending(m.id) ? 'Doporučené' : null, 'yellow');
+  const preferred = adultMode ? entry.sub : (entry.cz == null ? entry.d : entry.cz);
+  setCardBadge(card, 'reco', preferred && !entry.low && m.vote >= RECO_MIN_VOTE && isTrending(m.id) ? 'Doporučené' : null, 'yellow');
+  const choice = adultMode && entry.adult || entry.kids;
+  const info = card.querySelector('.pt-reco-info');
+  if (info) info.textContent = entry.n ? [choice?.detail, entry.n + (entry.n > 4 ? ' verzí' : ' verze')].filter(Boolean).join(' · ') : '';
 }
 
 function applyAvailabilityToAll(m: Movie, entry: Availability) {
@@ -104,6 +124,11 @@ export function bindAvailability(card: Card) {
   if (!m || !m.title || !m.year) return;
   const cached = availCacheGet(m);
   if (cached) applyAvailability(card, cached);
+  else if (card.querySelector('.pt-reco-badge, .pt-reco-info:not(:empty)')) {
+    for (const slot of ['ribbon','new','reco']) setCardBadge(card, slot, null, null);
+    card.classList.remove('pt-reco-card--unavailable');
+    card.querySelector('.pt-reco-info')!.textContent = '';
+  }
   updateAvailDot(card);
 }
 
@@ -142,14 +167,16 @@ export function prioritizeAvailability(card: Card) {
   if (availQueue.indexOf(key) > 0) enqueueAvailability(m, 'front');
 }
 
-// fokus ≥ 300 ms: zkontrolovat, pokud výsledek chybí; „Nedostupné"
-// a „Bez dabingu" se ověří znovu, jsou-li starší než den (mohla
-// přibýt verze/dabing); dostupný s dabingem už se neobnovuje
+// Obnova pouze na fokusu. Výsledek bez preferované verze kontrolujeme
+// po dni, úspěšný po 60 dnech. Starší cache zná jen možné dabované verze.
 export function refreshAvailability(card: Card) {
   const m = card.__ptMovie;
   if (!m || !m.title || !m.year) return;
   const e = availCacheGet(m);
-  if (e && ((e.n > 0 && e.d > 0) || Date.now() - e.t < AVAIL_REFRESH)) return;
+  if (e) {
+    const preferred = adultMode ? e.sub : e.cz == null ? e.d : e.cz;
+    if (Date.now() - e.t < (preferred && !e.low ? 60 : 1) * AVAIL_REFRESH) return;
+  }
   availReady = true; // uživatel čeká na tuhle kartu – nečekat na start
   enqueueAvailability(m, 'front');
 }
@@ -211,11 +238,12 @@ function runAvailability(key: string, done: (status: number) => void) {
       // Úplně prázdné hledání bývá u známých filmů omezení webu (i bez
       // 429) – neuložit hned, za AVAIL_ZERO_RECHECK ověřit znovu; až
       // druhé prázdné hledání znamená „Nedostupné".
+      if (!items.length && job.cancelled) { delete availJobs[key]; return; }
       if (!items.length && !job.zeroChecked) {
         job.zeroChecked = true;
         scrapeLog('prázdné hledání → ověřím znovu', job.movie.title);
         setTimeout(function () {
-          if (availJobs[key] && availQueue.indexOf(key) === -1) {
+          if (availJobs[key] === job && availQueue.indexOf(key) === -1) {
             availQueue.push(key);
             pumpAvailability();
           }
@@ -223,10 +251,12 @@ function runAvailability(key: string, done: (status: number) => void) {
         return;
       }
       delete availJobs[key];
-      applyAvailabilityToAll(job.movie, availCacheSet(job.movie, evaluateVersions(items, job.movie)));
+      const entry = availCacheSet(job.movie, items);
+      if (entry) applyAvailabilityToAll(job.movie, entry);
     })
     .catch(function (err) {
       status = err && err.blocked ? 429 : 0;
+      if (job.cancelled) { delete availJobs[key]; return; }
       // chyba se nikdy neukládá jako „nedostupné"
       if (err && err.blocked) {
         // 429 / omezená stránka: pauzu řeší limiter (done(429)); po
@@ -251,7 +281,7 @@ function runAvailability(key: string, done: (status: number) => void) {
         return;
       }
       setTimeout(function () {
-        if (availJobs[key] && availQueue.indexOf(key) === -1) {
+        if (availJobs[key] === job && availQueue.indexOf(key) === -1) {
           availQueue.push(key);
           pumpAvailability();
         }

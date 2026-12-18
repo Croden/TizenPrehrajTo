@@ -82,3 +82,22 @@ a.pt-hist-card:focus .pt-hist-title,
 a.pt-hist-card:hover .pt-hist-title {
   color: #be1e1e;
 }
+
+.pt-hist-progress {
+  position: absolute;
+  height: 5px;
+  left: 0;
+  bottom: 0;
+  background: #e72d2d;
+}
+
+.pt-hist-remaining {
+  position: absolute;
+  right: 6px;
+  bottom: 10px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, .85);
+  color: #fff;
+  padding: 3px 6px;
+  font-size: 14px;
+}
