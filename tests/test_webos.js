@@ -16,7 +16,12 @@ const favHtml = `<!doctype html><html data-theme="light"><head><title>x</title>
 <a class="video video--small video--link" href="/v1" title="Video 1"><h3 class="video__title">Video 1</h3></a></div></div></div></main>
 </div></body></html>`;
 const videoHtml = `<!doctype html><html><head><title>video</title></head><body>
-<div id="video-wrap"><div id="content_video"><video id="content_video_html5_api"></video></div></div>
+<header style="height: 180px"><input class="video-search-phrase"></header>
+<main style="width: 960px; margin: auto">
+  <div id="video-player-row"><div class="cell"><div class="video--detail">
+    <div id="video-wrap"><div id="content_video"><video id="content_video_html5_api"></video></div></div>
+  </div></div></div>
+</main>
 <script>var sources = { tracks: [{ src: "https://cdn.example.test/a.vtt", label: "CZE", kind: "captions" }] };</script>
 </body></html>`;
 
@@ -42,6 +47,20 @@ async function newCtx(browser, webos, cdn) {
   });
   return ctx;
 }
+
+test('webOS bez podpory inset zobrazí video přes celou obrazovku', async ({ browser }) => {
+  const ctx = await newCtx(browser, true);
+  const page = await ctx.newPage();
+  await page.goto('https://prehrajto.cz/film/abc');
+  await ready(page);
+  // Starší Chromium ignoruje zkratku inset, i když podporuje position: fixed.
+  await page.locator('#tizenprehrajto-styles').evaluate(style => {
+    style.textContent = style.textContent.replace(/\binset\s*:[^;}]+/gi, '');
+  });
+  const screen = { x: 0, y: 0, ...page.viewportSize() };
+  expect(await page.locator('video').boundingBox()).toEqual(screen);
+  expect(await page.locator('#video-player-row').boundingBox()).toEqual(screen);
+});
 
 test('webos', async ({ browser }) => {
 

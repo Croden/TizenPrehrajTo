@@ -4,6 +4,10 @@
 
 ## Vydané verze
 
+### [v1.26.1](https://github.com/Croden/TizenPrehrajTo/compare/v1.26.0...v1.26.1) · 2026-12-18
+
+- Na starších televizích LG s webOS se video zobrazí přes celou obrazovku. Obraz už není posunutý doprava a dolů mimo displej.
+
 ### [v1.26.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.25.0...v1.26.0) · 2026-12-18
 
 - Z posteru se v dětském režimu hledá nejdřív český název, v dospělém anglický. Pokud se film nenajde, aplikace zkusí druhý název a zapamatuje si, pod kterým byl dostupný.

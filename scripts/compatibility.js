@@ -10,7 +10,7 @@ function assertES5(code, name = 'userScript.js') {
 
 function assertTVStyles(css, name) {
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const match = clean.match(/(?:^|[;{])\s*(?:(?:row-|column-)?gap|aspect-ratio|--[\w-]+)\s*:|var\s*\(\s*--|:(?:is|where|has)\(|:focus-within\b/i);
+  const match = clean.match(/(?:^|[;{])\s*(?:(?:row-|column-)?gap|aspect-ratio|inset|--[\w-]+)\s*:|var\s*\(\s*--|:(?:is|where|has)\(|:focus-within\b/i);
   if (match) throw new Error(name + ' obsahuje CSS nepodporované televizí (' + match[0].trim() + ')');
 }
 
