@@ -1,8 +1,6 @@
 // Obnova pozice v doporučeních po návratu z hledání (localStorage
 // tizenprehrajto.recoPos) + červený nadpis fokusované karty.
-// Spouštět z kořene repa: node tests/test_restore.js
-const { chromium } = require('playwright');
-const { loadMod, ok, CHROME } = require('./helper');
+const { loadMod, ok, test, context, ready, rowsReady } = require('./helper');
 const MOD = loadMod();
 
 const pageHtml = `<!doctype html><html><head><title>x</title></head><body>
@@ -17,11 +15,10 @@ const pageHtml = `<!doctype html><html><head><title>x</title></head><body>
 const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body>
 <main><input class="video-search-phrase" type="search"><div id="snippet-videoListing-videoListingWrapper"></div></main></body></html>`;
 
-(async () => {
+test('restore', async ({ browser }) => {
   // bez bfcache jako na TV (staré Chromium) – Zpět stránku opravdu znovu načte
-  const browser = await chromium.launch({ executablePath: CHROME, args: ['--disable-features=BackForwardCache'] });
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
-  // rychlý limiter dotazů (výchozí 8/min by test natahoval na minuty)
+  const ctx = await context(browser);
+  // rychlý limiter dotazů (výchozí limit by test natahoval na minuty)
   await ctx.addInitScript(() => { window.__PT_SCRAPE__ = { perMin: 1000, concurrency: 2, pause: 1500 }; });
   await ctx.addInitScript(MOD);
   const page = await ctx.newPage();
@@ -30,18 +27,18 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   // Zpět z hledání (na TV BACK = history.back()) – navigace back_forward
   const pressBack = () => page.goBack();
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(400);
+
   await page.click('.pt-switch-row .pt-reco-switch');
-  await page.waitForTimeout(300);
+
   await page.fill('#pt-reco-pass', 'test');
   await page.click('#pt-reco-gate button');
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(1500);
+  await rowsReady(page);
 
   // posun: 3× doprava, 1× dolů
-  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(150); }
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowRight'); }
   await page.keyboard.press('ArrowDown');
-  await page.waitForTimeout(400);
+
   const picked = await page.evaluate(() => ({
     title: document.activeElement.querySelector('.pt-reco-title').textContent,
     row: document.activeElement.closest('.pt-reco-row').querySelector('.pt-reco-row-title').textContent,
@@ -53,14 +50,14 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
 
   // Enter -> hledání, pozice uložená
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(800);
+  await page.waitForURL('**/hledej/**');
   ok('přesměrováno na hledání', page.url().indexOf('/hledej/') !== -1, page.url());
   ok('pozice v localStorage', await page.evaluate(() => !!localStorage.getItem('tizenprehrajto.recoPos')));
 
   // Zpět z hledání = znovu načtené oblíbené (navigace back_forward)
   await pressBack();
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(2500);
+  await ready(page);
   const restored = await page.evaluate(() => {
     const el = document.activeElement;
     if (!/pt-reco-card/.test(el.className)) return { title: '(fokus: ' + el.className + '|' + el.tagName + ')', row: '' };
@@ -77,7 +74,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
 
   // manuální klik na přepínač = reset nahoru na první kartu
   await page.evaluate(() => document.querySelector('.pt-switch-row .pt-reco-switch').click());
-  await page.waitForTimeout(500);
+
   const afterClick = await page.evaluate(() => ({
     y: window.scrollY,
     pos: localStorage.getItem('tizenprehrajto.recoPos'),
@@ -90,18 +87,23 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   ok('manuální klik = první karta první řady', afterClick.isFirstCard, afterClick.firstRow);
 
   // restore do druhé skupiny: dolů na 9. řadu, vybrat, enter, back
-  for (let i = 0; i < 8; i++) { await page.keyboard.press('ArrowDown'); await page.waitForTimeout(300); }
+  for (let i = 0; i < 8; i++) { await page.keyboard.press('ArrowDown'); }
   await page.waitForSelector('.pt-reco-group:not(.pt-reco-group--hidden) .pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(1500);
+  await rowsReady(page);
   const picked2 = await page.evaluate(() => ({
     title: document.activeElement.querySelector('.pt-reco-title').textContent,
     row: document.activeElement.closest('.pt-reco-row').querySelector('.pt-reco-row-title').textContent,
   }));
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(800);
+  await page.waitForURL('**/hledej/**');
+  let requests = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/3/discover/movie') requests++;
+  });
   await pressBack();
   await page.waitForSelector('.pt-reco-group:not(.pt-reco-group--hidden) .pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(2500);
+  await ready(page);
+  await rowsReady(page);
   const restored2 = await page.evaluate(() => {
     const el = document.activeElement;
     if (!/pt-reco-card/.test(el.className)) return { title: '(fokus mimo)', row: '' };
@@ -115,22 +117,28 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   ok('druhá skupina: stejná řada', restored2.row === picked2.row, picked2.row + ' vs ' + restored2.row);
   ok('druhá skupina viditelná', restored2.groupVisible === true);
 
+  ok('při obnově se stáhne pouze osm řad druhé skupiny', requests === 8, requests);
+  await page.keyboard.press('ArrowUp');
+  await rowsReady(page);
+  await page.waitForSelector('.pt-reco-group:first-child .pt-reco-row:last-child .pt-reco-card:focus');
+  ok('nahoru načte první skupinu a zaostří poslední řadu', requests === 16, requests);
+
   // BACK zavře reco a smaže pozici -> další load bez auto-otevření
   await page.evaluate(() => {
     const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true });
     Object.defineProperty(ev, 'keyCode', { get: () => 10009 });
     window.dispatchEvent(ev);
   });
-  await page.waitForTimeout(300);
+
   ok('BACK smaže pozici', await page.evaluate(() => !localStorage.getItem('tizenprehrajto.recoPos')));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(1500);
+  await ready(page);
   ok('bez pozice se reco neotevírá', !(await page.evaluate(() => document.body.classList.contains('pt-reco'))));
 
   // stará pozice bez návratu Zpět (běžné načtení) reco neotevře a smaže se
   await page.evaluate(() => localStorage.setItem('tizenprehrajto.recoPos', JSON.stringify({ g: 0, r: 1, c: 2, bases: [], t: Date.now() })));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(1500);
+  await ready(page);
   ok('pozice bez Zpět: reco se neotevře', !(await page.evaluate(() => document.body.classList.contains('pt-reco'))));
   ok('pozice bez Zpět: smazaná', await page.evaluate(() => !localStorage.getItem('tizenprehrajto.recoPos')));
 
@@ -138,19 +146,17 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   // neotevře (dřív to „vracelo zpátky na doporučení")
   await page.click('.pt-switch-row .pt-reco-switch');
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(1000);
+  await rowsReady(page);
   await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(200);
+
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(800);
+  await page.waitForURL('**/hledej/**');
   await pressBack();
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(2000);
+  await ready(page);
   ok('Zpět z hledání obnoví reco', await page.evaluate(() => document.body.classList.contains('pt-reco')));
   ok('obnovená pozice je spotřebovaná', await page.evaluate(() => !localStorage.getItem('tizenprehrajto.recoPos')));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(1500);
+  await ready(page);
   ok('další přechod na oblíbená už reco neotevře', !(await page.evaluate(() => document.body.classList.contains('pt-reco'))));
-
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

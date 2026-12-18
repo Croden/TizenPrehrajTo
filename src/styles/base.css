@@ -1,0 +1,256 @@
+/*
+ * Funkční styly aplikace TizenPrehrajTo (režimy stránek, fokus, fullscreen player).
+ * Vlastní vizuální úpravy patří do userStyles.css, ne sem.
+ *
+ * Jednotná paleta ovládacích prvků (CSS proměnné nejsou kvůli starším
+ * Tizenům – hodnoty držet synchronní ručně):
+ *   pozadí tlačítek  #333
+ *   rámeček          2px solid #777
+ *   text             #fff
+ *   akcent (aktivní) #ffb400, text na akcentu #000
+ *   border-radius    8px
+ *   fokus/hover      outline 4px solid #ffb400, offset 2px
+ */
+
+/* ===== Globální ===== */
+/* všude border-box a rozměry v px (TV renderuje vždy 1920×1080) */
+html {
+  box-sizing: border-box;
+}
+
+*,
+*:before,
+*:after {
+  box-sizing: inherit;
+}
+
+/* Načítání a přechody stránek: dokud skript neusadí layout, je vidět
+   jen tmavé pozadí (html.pt-loading + body bez .pt-ready), pak se obsah
+   plynule prolne. Při odchodu ze stránky skript vrátí html.pt-loading
+   a obsah se rychle ztratí do pozadí. Barva = pozadí tmavého webu. */
+html.pt-loading {
+  background: #1a1a1a !important;
+}
+
+body:not(.pt-ready),
+html.pt-loading body {
+  opacity: 0 !important;
+}
+
+body.pt-ready {
+  opacity: 1;
+  transition: opacity 0.25s ease-out;
+}
+
+html.pt-loading body.pt-ready {
+  transition-duration: 0.15s;
+}
+
+/* srdíčko „přidat do oblíbených“ – skript ho přesouvá z thumbnailu do
+   řádku štítků pod ním (úplně vpravo); background/radius kopíruje ze
+   štítku s délkou videa */
+body.pt-search .video__header .video-favorite,
+body.pt-favorites .video__header .video-favorite {
+  position: static !important;
+  margin: 5px 0 0 8px !important;
+  justify-content: center;
+}
+
+body.pt-search .video__header .video-favorite a,
+body.pt-favorites .video__header .video-favorite a,
+body.pt-search .video__header .video-favorite button,
+body.pt-favorites .video__header .video-favorite button {
+  background: transparent !important;
+  border: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: inherit !important;
+  font-size: inherit !important;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* všechny štítky pod thumbnailem (délka, lajky, velikost i srdíčko)
+   mají stejnou výšku */
+body.pt-search .video__header .video__tag,
+body.pt-favorites .video__header .video__tag,
+body.pt-search .video__header .video-favorite,
+body.pt-favorites .video__header .video-favorite {
+  height: 36px;
+  box-sizing: border-box;
+  display: inline-flex !important;
+  align-items: center;
+}
+
+/* štítky uvnitř skupiny vpravo nesmí dědit horní odsazení řádku */
+body.pt-search .video__header .video__tag--others .video__tag,
+body.pt-favorites .video__header .video__tag--others .video__tag {
+  margin-top: 0 !important;
+}
+
+/* srdíčko „přidat do oblíbených“ – fokus šipkou dolů z videa */
+body.pt-search .video-favorite:focus,
+body.pt-favorites .video-favorite:focus,
+body.pt-search .video-favorite :focus,
+body.pt-favorites .video-favorite :focus {
+  outline: 4px solid #ffb400 !important;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* dialog výběru seznamů po kliknutí na srdíčko vyřizuje skript sám
+   (odklikne checkbox) – nemá ani probliknout; visibility (ne display)
+   kvůli zachování layoutu pro detekci checkboxů */
+body.pt-fav-auto .reveal-overlay,
+body.pt-fav-auto .reveal,
+body.pt-fav-auto .dialog,
+body.pt-fav-auto .modal,
+body.pt-fav-auto [class*="popup"],
+body.pt-fav-auto [class*="tooltip"] {
+  visibility: hidden !important;
+}
+
+/* jednou obsloužený dialog/popover zůstává neviditelný napořád –
+   visibility (ne display), aby mu zůstal layout pro příští detekci */
+.pt-fav-dialog {
+  visibility: hidden !important;
+}
+
+/* OSD hláška (přepínání zvuku/titulků) */
+#pt-osd {
+  position: fixed;
+  left: 50%;
+  bottom: 86px;
+  transform: translateX(-50%);
+  z-index: 9500;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 22px;
+  padding: 10px 22px;
+  border-radius: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+#pt-osd.pt-osd--visible {
+  opacity: 1;
+}
+
+/* vlastní našeptávač (#pt-suggest) – kopie nabídky webu s reálně
+   fokusovatelnými položkami; fokus musí z inputu odejít, jinak OK
+   na TV jen znovu otevře klávesnici */
+#pt-suggest {
+  position: fixed;
+  z-index: 9600;
+  background: #333;
+  border: 2px solid #777;
+  border-radius: 8px;
+  max-height: 648px;
+  overflow: auto;
+  padding: 5px 0;
+}
+
+/* nativní dropdown webu je po dobu otevřeného overlaye schovaný,
+   aby pod ním neprosvítal (třídu přidává/odebírá skript) */
+.pt-native-suggest-hidden {
+  visibility: hidden !important;
+}
+
+.pt-suggest-item {
+  display: block;
+  padding: 8px 16px;
+  color: #fff;
+  font-size: 20px;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pt-suggest-item:focus {
+  outline: none;
+  background: #ffb400;
+  color: #000;
+}
+
+#feedback,
+.popup,
+.nav--mobile,
+.button--menu,
+footer.footer {
+  display: none !important;
+}
+
+/* jednotný fokus/hover pro všechny ovládací prvky */
+input.video-search-phrase:focus,
+.header__links a:focus,
+.button--filters:focus,
+.button--filters:hover,
+.filters-group__item:focus,
+.dialog a:focus,
+.dialog button:focus,
+.dialog input:focus,
+.pagination a:focus,
+.pagination a:hover,
+a.pt-switch:focus,
+a.pt-switch:hover,
+.pt-reco-return:focus,
+.pt-reco-return:hover,
+.pt-filter:focus,
+.pt-filter:hover {
+  outline: 4px solid #ffb400 !important;
+  outline-offset: 2px;
+}
+
+a.video--link:focus {
+  outline: 4px solid #ffb400 !important;
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* ===== Domovská stránka – stejná hlavička jako na oblíbených ===== */
+body.pt-home .logo,
+body.pt-home .nav,
+body.pt-home .top-bar-left,
+body.pt-home main .section,
+body.pt-home #switch-theme-form,
+body.pt-home .header a[href="#registration"],
+body.pt-home .header a[href="/profil/nahrat-soubor"] {
+  display: none !important;
+}
+
+body.pt-home .grid-container {
+  max-width: none !important;
+  width: 100% !important;
+  padding-left: 24px !important;
+  padding-right: 24px !important;
+}
+
+body.pt-home .top-bar {
+  background: transparent !important;
+}
+
+body.pt-home .top-bar-right,
+body.pt-home .suggest-wrapper,
+body.pt-home .suggest,
+body.pt-home .form-search,
+body.pt-home .form__group--search {
+  width: 100% !important;
+  max-width: none !important;
+  float: none !important;
+}
+
+body.pt-home input.video-search-phrase {
+  width: 100% !important;
+}
+
+body.pt-home .header__section {
+  display: block !important;
+}
+
+body.pt-home .header__links {
+  justify-content: flex-end;
+  background: transparent !important;
+}

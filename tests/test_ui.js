@@ -1,9 +1,7 @@
 // UI z v1.14.0: odhalení stránky po usazení layoutu, schování prázdných
 // boxů v hlavičce, plynulý (animovaný) scroll v doporučeních, řada
 // s postery na šířku, tlačítko Filtry ve vyhledávání.
-// Spouštět z kořene repa: node tests/test_ui.js
-const { chromium } = require('playwright');
-const { loadMod, ok, CHROME } = require('./helper');
+const { loadMod, ok, test, context, ready, rowsReady } = require('./helper');
 const MOD = loadMod();
 
 const card = (i) => `
@@ -43,10 +41,9 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   <div id="snippet-videoListing-videoListingWrapper"><div class="video-listing">${Array.from({ length: 4 }, (_, i) => card(i + 1)).join('')}</div></div>
 </div></section></main></body></html>`;
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
-  // rychlý limiter dotazů (výchozí 8/min by test natahoval na minuty)
+test('ui', async ({ browser }) => {
+  const ctx = await context(browser);
+  // rychlý limiter dotazů (výchozí limit by test natahoval na minuty)
   await ctx.addInitScript(() => { window.__PT_SCRAPE__ = { perMin: 1000, concurrency: 2, pause: 1500 }; });
   await ctx.addInitScript(MOD);
   // bez trendů → žádné „Doporučené" (testuje se v test_badges.js)
@@ -88,13 +85,14 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   await page.goto('https://prehrajto.cz/oblibena-videa/');
   const early = await page.evaluate(() => window.__early);
   ok('při parsování už styly + html.pt-loading + obsah schovaný', early.loading && early.styles && early.op === '0', JSON.stringify(early));
-  await page.waitForTimeout(800);
-  const ready = await page.evaluate(() => ({
+  await ready(page);
+  await page.waitForFunction(() => getComputedStyle(document.body).opacity === "1");
+  const shown = await page.evaluate(() => ({
     loading: document.documentElement.classList.contains('pt-loading'),
     ready: document.body.classList.contains('pt-ready'),
     op: getComputedStyle(document.body).opacity,
   }));
-  ok('po usazení odhaleno', !ready.loading && ready.ready && ready.op === '1', JSON.stringify(ready));
+  ok('po usazení odhaleno', !shown.loading && shown.ready && shown.op === '1', JSON.stringify(shown));
 
   // 2. prázdné boxy v hlavičce pryč, box s textem zůstává
   const boxes = await page.evaluate(() => {
@@ -115,6 +113,9 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   searchMode = 0; // hledání: 0 výsledků s letošním rokem
   await page.click('.pt-switch-row .pt-reco-switch');
   await page.waitForTimeout(300);
+  let releaseRows;
+  const gate = new Promise(resolve => { releaseRows = resolve; });
+  await page.route('https://api.themoviedb.org/**', async route => { await gate; await route.fallback(); });
   await page.fill('#pt-reco-pass', 'test');
   await page.click('#pt-reco-gate button');
   // skeleton drží výšku řady, než dorazí data z TMDB
@@ -124,12 +125,15 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
     return { h: s.getBoundingClientRect().height, n: s.querySelectorAll('.pt-reco-skel').length };
   });
   ok('skeleton při načítání', skel.n > 0 && skel.h > 380, JSON.stringify(skel));
+  releaseRows();
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
   await page.waitForSelector('.pt-reco-row--wide .pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(1500);
+  await rowsReady(page);
   const skelLeft = await page.evaluate(() => document.querySelectorAll('.pt-reco-group:not(.pt-reco-group--hidden) .pt-reco-skel').length);
   const stripH = await page.evaluate(() => document.querySelector('.pt-reco-strip').getBoundingClientRect().height);
   ok('po načtení skeletony pryč, výška řady stejná', skelLeft === 0 && Math.abs(stripH - skel.h) <= 2, skelLeft + ' / ' + skel.h + ' → ' + stripH);
+  await page.locator('.pt-reco-row--wide').first().scrollIntoViewIfNeeded();
+  await page.waitForSelector('.pt-reco-row--wide img[src]');
   const wide = await page.evaluate(() => {
     const w = document.querySelector('.pt-reco-row--wide .pt-reco-card');
     const n = document.querySelector('.pt-reco-row:not(.pt-reco-row--wide) .pt-reco-card');
@@ -146,7 +150,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   // (fronta na pozadí), ne až při fokusu
   const SEL = '.pt-reco-group:not(.pt-reco-group--hidden) .pt-reco-card';
   const yearInfo = () => page.evaluate(({ year, sel }) => {
-    const cs = /* i karty mimo DOM (virtualizace řady) */ Array.from(document.querySelectorAll(sel.replace(/ \.pt-reco-card$/, ' .pt-reco-strip'))).reduce((a, st) => a.concat(st.__ptState ? st.__ptState.cards : []), []).filter((c) => {
+    const cs = Array.from(document.querySelectorAll(sel)).filter((c) => {
       const y = c.querySelector('.pt-reco-year');
       return y && y.textContent === year;
     });
@@ -155,7 +159,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
     return { n: cs.length, unique: titles.size, badges };
   }, { year: YEAR, sel: SEL });
   const waitBadges = (text) => page.waitForFunction(({ year, sel, text }) => {
-    const cs = /* i karty mimo DOM (virtualizace řady) */ Array.from(document.querySelectorAll(sel.replace(/ \.pt-reco-card$/, ' .pt-reco-strip'))).reduce((a, st) => a.concat(st.__ptState ? st.__ptState.cards : []), []).filter((c) => {
+    const cs = Array.from(document.querySelectorAll(sel)).filter((c) => {
       const y = c.querySelector('.pt-reco-year');
       return y && y.textContent === year;
     });
@@ -163,7 +167,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   }, { year: YEAR, sel: SEL, text }, { timeout: 30000 });
   const reopenReco = async () => {
     await page.goto('https://prehrajto.cz/oblibena-videa/');
-    await page.waitForTimeout(400);
+    await ready(page);
     await page.click('.pt-switch-row .pt-reco-switch');
     await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
   };
@@ -175,6 +179,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   info = await yearInfo();
   // +1 = fokusovaná první karta (starší film) – check po 300 ms fokusu
   ok('jeden fetch na titul', searchFetches === info.unique || searchFetches === info.unique + 1, 'fetches=' + searchFetches + ' titulů=' + info.unique);
+  await page.waitForFunction(count => Object.keys(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}')).length >= count, info.unique);
   const stored = await page.evaluate(() => {
     const m = JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}');
     const k = Object.keys(m);
@@ -202,6 +207,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   await reopenReco();
   await waitBadges('Novinka').then(() => ok('2 výsledky s rokem = Novinka', true))
     .catch(async () => ok('2 výsledky s rokem = Novinka', false, JSON.stringify(await yearInfo())));
+  await page.waitForFunction(count => Object.keys(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}')).length >= count, info.unique);
   const pill = await page.evaluate((sel) => {
     const b = Array.from(document.querySelectorAll(sel + ' .pt-reco-badge--pill')).find((x) => !x.closest('.pt-reco-card--wide'));
     const im = b.closest('.pt-reco-poster').getBoundingClientRect();
@@ -217,10 +223,11 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   // promíchané, nové tituly se fetchují normálně)
   searchMode = 5; searchFetches = 0;
   await reopenReco();
-  await page.waitForTimeout(2500);
+  await rowsReady(page);
+  await page.waitForTimeout(1200);
   const cacheCheck = await page.evaluate(({ year, sel }) => {
     const m = JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}');
-    const cs = /* i karty mimo DOM (virtualizace řady) */ Array.from(document.querySelectorAll(sel.replace(/ \.pt-reco-card$/, ' .pt-reco-strip'))).reduce((a, st) => a.concat(st.__ptState ? st.__ptState.cards : []), []).filter((c) => {
+    const cs = Array.from(document.querySelectorAll(sel)).filter((c) => {
       const y = c.querySelector('.pt-reco-year');
       return y && y.textContent === year;
     });
@@ -245,6 +252,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   await reopenReco();
   await waitBadges('Nedostupné').then(() => ok('záporné hodnocení / krátký klip se nepočítá', true))
     .catch(async () => ok('záporné hodnocení / krátký klip se nepočítá', false, JSON.stringify((await yearInfo()).badges.slice(0, 5))));
+  await page.waitForFunction(count => Object.keys(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}')).length >= count, info.unique);
   searchMode = 5;
 
   // 5 výsledků → bez badge
@@ -362,7 +370,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
 
   // 4. vyhledávání: tlačítko Filtry bez ikonky, proporce jako přepínače
   await page.goto('https://prehrajto.cz/hledej/shrek');
-  await page.waitForTimeout(800);
+  await ready(page);
   const btn = await page.evaluate(() => {
     const b = document.querySelector('.button--filters');
     const cs = getComputedStyle(b);
@@ -377,6 +385,4 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   ok('ikonka filtrů schovaná', btn.icon === 'none');
   ok('tlačítko Filtry jako přepínač', btn.fs === '18px' && btn.pad === '6px 20px', btn.fs + ' / ' + btn.pad);
   ok('nadpis hledání jako nadpis řady', btn.h1fs === '22px' && btn.spanColor === 'rgb(255, 255, 255)', btn.h1fs + ' ' + btn.spanColor);
-
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

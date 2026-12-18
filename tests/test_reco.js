@@ -1,7 +1,6 @@
 // Stránka Doporučení: brána s heslem, řady karet, navigace, infinite
-// loading, BACK. Spouštět z kořene repa: node tests/test_reco.js
-const { chromium } = require('playwright');
-const { loadMod, ok, CHROME } = require('./helper');
+// loading, BACK. Spouštět z kořene repa: npm run test:ui -- test_reco.js
+const { loadMod, ok, test, context, expect, ready, rowsReady } = require('./helper');
 const MOD = loadMod();
 
 const card = (i) => `
@@ -35,17 +34,16 @@ const pageHtml = `<!doctype html><html><head><title>x</title>
 const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body>
 <main><input class="video-search-phrase" type="search"><div id="snippet-videoListing-videoListingWrapper"></div></main></body></html>`;
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
-  // rychlý limiter dotazů (výchozí 8/min by test natahoval na minuty)
+test('reco', async ({ browser }) => {
+  const ctx = await context(browser);
+  // rychlý limiter dotazů (výchozí limit by test natahoval na minuty)
   await ctx.addInitScript(() => { window.__PT_SCRAPE__ = { perMin: 1000, concurrency: 2, pause: 1500 }; });
   await ctx.addInitScript(MOD);
   const page = await ctx.newPage();
   await page.route('https://prehrajto.cz/oblibena-videa/', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: pageHtml }));
   await page.route('https://prehrajto.cz/hledej/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: searchHtml }));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(500);
+  await ready(page);
 
   // 1. třetí přepínač existuje
   const sw = page.locator('.pt-switch-row .pt-reco-switch');
@@ -53,7 +51,6 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
 
   // 2. klik → brána (bez klíče v localStorage)
   await sw.click();
-  await page.waitForTimeout(300);
   ok('body.pt-reco', await page.evaluate(() => document.body.classList.contains('pt-reco')));
   ok('brána viditelná', await page.locator('#pt-reco-gate').isVisible());
   ok('grid skrytý', !(await page.locator('.pt-fav-grid').first().isVisible().catch(() => false)));
@@ -61,7 +58,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   // 3. špatné heslo → chyba
   await page.fill('#pt-reco-pass', 'spatne');
   await page.click('#pt-reco-gate button');
-  await page.waitForTimeout(800);
+  await page.waitForSelector('.pt-reco-err:not(:empty)');
   const err = await page.locator('.pt-reco-err').textContent();
   ok('špatné heslo hlásí chybu', /heslo/i.test(err), JSON.stringify(err));
 
@@ -69,7 +66,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   await page.fill('#pt-reco-pass', 'test');
   await page.click('#pt-reco-gate button');
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(1500);
+  await rowsReady(page);
   const rows = await page.locator('.pt-reco-row').count();
   const cards = await page.locator('.pt-reco-card').count();
   ok('řady kategorií', rows === 16, 'rows=' + rows);
@@ -99,14 +96,12 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   // 6. šipky: doprava posune v řadě
   const firstTitle = await page.evaluate(() => document.activeElement.textContent.trim());
   await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(200);
   const secondTitle = await page.evaluate(() => document.activeElement.textContent.trim());
   ok('doprava = další karta', /pt-reco-card/.test(await page.evaluate(() => document.activeElement.className)) && secondTitle !== firstTitle);
 
   // 7. dolů = další řada
   const row0 = await page.evaluate(() => document.activeElement.closest('.pt-reco-row').querySelector('.pt-reco-row-title').textContent);
   await page.keyboard.press('ArrowDown');
-  await page.waitForTimeout(200);
   const row1 = await page.evaluate(() => {
     const el = document.activeElement;
     return el.closest('.pt-reco-row') ? el.closest('.pt-reco-row').querySelector('.pt-reco-row-title').textContent : '(mimo)';
@@ -115,9 +110,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
 
   // 8. nahoru z první řady → přepínač/hledání
   await page.keyboard.press('ArrowUp');
-  await page.waitForTimeout(200);
   await page.keyboard.press('ArrowUp');
-  await page.waitForTimeout(200);
   const upEl = await page.evaluate(() => document.activeElement.className + '|' + document.activeElement.tagName);
   ok('nahoru opustí karty', !/pt-reco-card/.test(upEl), upEl);
 
@@ -128,10 +121,10 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
     cs[cs.length - 1].focus();
   });
   // (počítá všechny karty řady – virtualizace drží v DOM jen část)
-  const total = () => page.evaluate(() => document.querySelectorAll('.pt-reco-strip')[0].__ptState.cards.length);
+  const total = () => page.evaluate(() => document.querySelectorAll('.pt-reco-strip')[0].__ptState.movies.length);
   const before = await total();
   await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(2500);
+  await expect.poll(total).toBeGreaterThan(before);
   const after = await total();
   ok('infinite loading', after > before, before + ' → ' + after);
 
@@ -145,7 +138,7 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
     const r = el.getBoundingClientRect();
     const sp = strip.querySelector('.pt-reco-spacer');
     return {
-      dom: strip.querySelectorAll('.pt-reco-card').length, total: st.cards.length,
+      dom: strip.querySelectorAll('.pt-reco-card').length, total: st.movies.length,
       idx: el.__ptIdx, inStrip: el.parentNode === strip,
       visible: r.left >= sr.left - 1 && r.right <= sr.right + 1,
       spacer: sp ? Math.round(sp.getBoundingClientRect().width) : 0, lo: st.lo,
@@ -156,15 +149,14 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   await page.evaluate(() => document.querySelectorAll('.pt-reco-strip')[0].querySelector('.pt-reco-card').focus());
   for (let i = 0; i < 40 && await page.evaluate(() => document.activeElement.__ptIdx) > 0; i++) {
     await page.keyboard.press('ArrowLeft');
-    await page.waitForTimeout(40);
   }
   const titles = [];
   for (let i = 0; i < 70; i++) {
     titles.push(await page.evaluate(() => document.activeElement.querySelector('.pt-reco-title').textContent));
     await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(i % 15 === 14 ? 1500 : 60);
+    if (i % 5 === 3) await expect.poll(total).toBeGreaterThan(i + 2);
   }
-  await page.waitForTimeout(600);
+  await page.waitForFunction(() => document.activeElement.parentElement.__ptScroll.target === null);
   const far = await stripInfo();
   ok('virtualizace: daleko vpravo jen okno karet v DOM', far.idx === 70 && far.dom <= 33 && far.total > 70 && far.inStrip, JSON.stringify(far));
   ok('virtualizace: spacer nahrazuje odpojené karty', far.lo > 0 && Math.abs(far.spacer - far.lo * 232) <= 2, JSON.stringify(far));
@@ -172,13 +164,12 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   let backOk = true;
   for (let i = 69; i >= 0; i--) {
     await page.keyboard.press('ArrowLeft');
-    await page.waitForTimeout(40);
     if (i % 10 === 0) {
       const t = await page.evaluate(() => document.activeElement.querySelector('.pt-reco-title').textContent);
       if (t !== titles[i]) backOk = false;
     }
   }
-  await page.waitForTimeout(600);
+  await page.waitForFunction(() => document.activeElement.parentElement.__ptScroll.target === null);
   const home = await stripInfo();
   ok('virtualizace: zpět doleva stejné karty až na začátek', backOk && home.idx === 0 && home.visible && home.lo === 0 && home.spacer === 0, JSON.stringify(home));
 
@@ -189,12 +180,12 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
     return c.querySelector('.pt-reco-title').textContent;
   });
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(1000);
+  await page.waitForURL('**/hledej/**');
   ok('Enter hledá titul', page.url().indexOf('/hledej/') !== -1 && decodeURIComponent(page.url()).indexOf(title) !== -1, page.url());
 
   // 11. návrat a klik na přepínač (pozice z Enteru se smaže, reco od začátku)
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(500);
+  await ready(page);
   await page.click('.pt-switch-row .pt-reco-switch');
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
   ok('podruhé bez brány', !(await page.locator('#pt-reco-gate').isVisible().catch(() => false)));
@@ -203,7 +194,6 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
     Object.defineProperty(ev, 'keyCode', { get: () => 10009 });
     window.dispatchEvent(ev);
   });
-  await page.waitForTimeout(300);
   ok('BACK zavře doporučení', !(await page.evaluate(() => document.body.classList.contains('pt-reco'))));
   const fcls = await page.evaluate(() => document.activeElement.className);
   ok('fokus zpět na první video', /video--link/.test(fcls), fcls);
@@ -213,8 +203,5 @@ const searchHtml = `<!doctype html><html><head><title>hledej</title></head><body
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
   await page.evaluate(() => document.querySelector('.pt-reco-return').focus());
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(300);
   ok('Enter na návratu zavře', !(await page.evaluate(() => document.body.classList.contains('pt-reco'))));
-
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

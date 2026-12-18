@@ -1,0 +1,150 @@
+/* ===== Oblíbená videa (výchozí stránka) – search + premium + videa ===== */
+body.pt-favorites .logo,
+body.pt-favorites .nav,
+body.pt-favorites .top-bar-left,
+body.pt-favorites #switch-theme-form,
+body.pt-favorites .section__header,
+body.pt-favorites .breadcrumbs {
+  display: none !important;
+}
+
+body.pt-favorites .grid-container {
+  max-width: none !important;
+  width: 100% !important;
+  padding-left: 24px !important;
+  padding-right: 24px !important;
+}
+
+body.pt-favorites .top-bar-right,
+body.pt-favorites .suggest-wrapper,
+body.pt-favorites .suggest,
+body.pt-favorites .form-search,
+body.pt-favorites .form__group--search {
+  width: 100% !important;
+  max-width: none !important;
+  float: none !important;
+}
+
+body.pt-favorites input.video-search-phrase {
+  width: 100% !important;
+}
+
+/* premium info v liště – stejný šedý box jako ostatní prvky,
+   pravou hranou zarovnaný na search (dorovnává skript) */
+body.pt-favorites .header__links {
+  justify-content: flex-end;
+}
+
+body.pt-favorites .header__links li a,
+body.pt-favorites .header__links li button,
+body.pt-home .header__links li a,
+body.pt-home .header__links li button {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 20px;
+  background: #333;
+  color: #fff !important;
+  border: 2px solid #777;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+/* přepínač Oblíbená videa / Právě sledovaná pod vyhledáváním
+   (stejná mezera nad i pod – dole přičti 8px margin karty videa,
+   obsah stránky nemá vlastní horní odsazení) */
+body.pt-favorites .pt-switch-row {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: 16px 0 24px;
+}
+
+/* mezera mezi přepínači (flex gap staré Tizen Chromium neumí) */
+body.pt-favorites .pt-switch-row > .pt-switch {
+  margin: 0 8px;
+}
+
+/* v doporučeních odsazení dělá #pt-reco + nadpis řady */
+body.pt-reco .pt-switch-row {
+  margin-bottom: 8px;
+}
+
+/* filtry doby ("24 hodin", "7 dní", "14 dní") přesunuté z právě
+   sledovaných – vpravo na úrovni přepínače, vzhled jako tlačítka */
+body.pt-favorites .pt-filter-group {
+  position: absolute;
+  right: 24px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+}
+
+body.pt-favorites .pt-filter-group .pt-filter + .pt-filter {
+  margin-left: 12px;
+}
+
+body.pt-favorites .pt-filter-group .pt-filter {
+  display: inline-flex;
+  align-items: center;
+  font-size: 18px;
+  line-height: 1.2;
+  padding: 6px 20px;
+  background: #333;
+  color: #fff !important;
+  border: 2px solid #777;
+  border-radius: 8px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* aktivní filtr – značí ho skript podle třídy od webu nebo shody URL */
+body.pt-favorites .pt-filter-group .pt-filter--active {
+  background: #ffb400;
+  border-color: #ffb400;
+  color: #000 !important;
+}
+
+body.pt-favorites main,
+body.pt-favorites main .section {
+  padding-top: 0 !important;
+  margin-top: 0 !important;
+}
+
+/* paginace – šedá tlačítka, okraje zarovnává skript na hrany mřížky */
+body.pt-favorites .pagination a,
+body.pt-search .pagination a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 16px;
+  background: #333;
+  color: #fff !important;
+  border: 2px solid #777;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+/* aktuální stránka v paginaci – žlutá jako ostatní aktivní prvky */
+body.pt-favorites .pagination a.pagination-active,
+body.pt-search .pagination a.pagination-active {
+  background: #ffb400;
+  border-color: #ffb400;
+  color: #000 !important;
+}
+
+body.pt-favorites .pt-switch {
+  font-size: 18px;
+  padding: 6px 20px;
+  background: #333;
+  color: #fff;
+  border: 2px solid #777;
+  border-radius: 8px;
+}
+
+/* aktivní stránka – zvýrazněná, nejde fokusovat (je to span) */
+body.pt-favorites .pt-switch--active {
+  background: #ffb400;
+  border-color: #ffb400;
+  color: #000;
+}

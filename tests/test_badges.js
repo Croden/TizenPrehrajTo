@@ -1,8 +1,7 @@
 // Dabing/dostupnost (Bez dabingu, starší filmy po fokusu + trvalá cache),
 // badge „Doporučené", nejlepší verze ve výsledcích hledání, historie
-// sledování na oblíbených. Spouštět z kořene repa: node tests/test_badges.js
-const { chromium } = require('playwright');
-const { loadMod, ok, CHROME } = require('./helper');
+// sledování na oblíbených. Spouštět z kořene repa: npm run test:ui -- test_badges.js
+const { loadMod, ok, test, expect, context, ready, rowsReady } = require('./helper');
 const MOD = loadMod();
 const YEAR = String(new Date().getFullYear());
 
@@ -36,10 +35,9 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
 <div class="header"><input class="video-search-phrase" type="search"></div>
 <main><div id="snippet-videoListing-videoListingWrapper"><div class="video-listing">${items.join('')}</div></div></main></body></html>`;
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
-  // rychlý limiter dotazů (výchozí 8/min by test natahoval na minuty)
+async function setup(browser) {
+  const ctx = await context(browser);
+  // rychlý limiter dotazů (výchozí limit by test natahoval na minuty)
   await ctx.addInitScript(() => { window.__PT_SCRAPE__ = { perMin: 1000, concurrency: 2, pause: 1500, zeroRecheck: 1500, blockedRetry: 2 }; });
   await ctx.addInitScript(MOD);
   const page = await ctx.newPage();
@@ -50,14 +48,15 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   const namedTitles = new Set();
   const blockedTitles = new Set(); // web hledání omezil – stránka bez výsledků
   const customResults = new Map(); // titul → seznam názvů výsledků
-  const slowTitles = new Set(); // odpověď hledání zdržená (žlutý puntík)
+  const slowTitles = new Map(); // odpověď hledání zdržená (žlutý puntík)
   const blockedHtml = '<!doctype html><html><body><main><p>Stáhněte si novou mobilní aplikaci</p></main></body></html>';
   const onSearch = (r, delayed) => {
     const q = decodeURIComponent(r.request().url().split('/hledej/')[1]);
     if (!delayed) queries.push(q);
     if (slowTitles.has(q)) {
+      const gate = slowTitles.get(q);
       slowTitles.delete(q);
-      return new Promise((res) => setTimeout(res, 1500)).then(() => onSearch(r, true));
+      return gate.then(() => onSearch(r, true));
     }
     if (blockedTitles.has(q)) return r.fulfill({ contentType: 'text/html; charset=utf-8', body: blockedHtml });
     if (customResults.has(q)) {
@@ -95,6 +94,11 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   };
   await page.route('https://prehrajto.cz/hledej/**', (r) => onSearch(r));
 
+  return { page, queries, namedTitles, blockedTitles, customResults, slowTitles };
+}
+
+test('badges', async ({ browser }) => {
+  const { page, queries, namedTitles, blockedTitles, customResults, slowTitles } = await setup(browser);
   // spuštění → doporučení s bránou
   await page.goto('https://prehrajto.cz/oblibena-videa/');
   await page.evaluate(() => localStorage.setItem('tizenprehrajto.trending', JSON.stringify({ ids: [], t: Date.now() })));
@@ -102,7 +106,7 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   await page.fill('#pt-reco-pass', 'test');
   await page.click('#pt-reco-gate button');
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(1500);
+  await rowsReady(page);
 
   const SEL = '.pt-reco-group:not(.pt-reco-group--hidden) .pt-reco-card';
   const badgesOf = (pred) => page.evaluate(({ sel, pred }) => {
@@ -114,7 +118,10 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   }, { sel: SEL, pred });
 
   // 1. letošní film jen s titulky → žlutá páska „Bez dabingu" + Novinka
-  await page.waitForFunction((sel) => Array.from(document.querySelectorAll(sel)).some((c) => c.querySelector('.pt-reco-badge--ribbon')), SEL, { timeout: 30000 });
+  await page.waitForFunction(({ sel, year }) => {
+    const card = Array.from(document.querySelectorAll(sel)).find(c => c.__ptMovie.year === year);
+    return card && card.querySelector('.pt-reco-badge--ribbon');
+  }, { sel: SEL, year: YEAR });
   let b = await badgesOf(`m.year === '${YEAR}'`);
   ok('jen titulky = tmavá páska „Bez dabingu"', b.ribbon && b.ribbon.text === 'Bez dabingu' && b.ribbon.bg === 'rgb(26, 26, 26)' && b.ribbon.color === 'rgb(187, 187, 187)', JSON.stringify(b));
   ok('SK titulky / dislike se nepočítá do dabingu, Novinka zůstává', b.news && b.news.text === 'Novinka', JSON.stringify(b.news));
@@ -131,7 +138,8 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   await focusTitle(old.title);
   await page.waitForTimeout(150);
   ok('rychle přes kartu = žádný fetch', !queries.includes(old.title));
-  await page.waitForTimeout(700);
+  await page.waitForFunction(k => JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}')[k],
+    old.year + '|' + old.title);
   ok('po 300 ms fokusu fetch', queries.includes(old.title));
   const entry = await page.evaluate((k) => JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))[k], old.year + '|' + old.title);
   ok('starší film s CZ dabingem: uloženo n=1 d=1', entry && entry.n === 1 && entry.d === 1, JSON.stringify(entry));
@@ -148,7 +156,10 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   }, { year: YEAR, used: old.title });
   blockedTitles.add(blocked.title);
   await focusTitle(blocked.title);
-  await page.waitForTimeout(900);
+  await expect.poll(() => queries.includes(blocked.title)).toBe(true);
+  await page.waitForFunction(title => Array.from(document.querySelectorAll('.pt-reco-card'))
+    .some(c => c.__ptMovie.title === title && c.querySelector('.pt-reco-dot--missing')), blocked.title);
+  blockedTitles.delete(blocked.title);
   const bEntry = await page.evaluate((k) => JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))[k], blocked.year + '|' + blocked.title);
   b = await badgesOf(`m.title === ${JSON.stringify(blocked.title)}`);
   ok('omezená odpověď webu se neuloží ani neukáže jako Nedostupné', queries.includes(blocked.title) && !bEntry && !b.ribbon, JSON.stringify({ bEntry, b }));
@@ -165,14 +176,14 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   customResults.set(zero.title, []);
   await focusTitle(zero.title);
   // limiter může být po testu omezení ještě v pauze – počkat na 1. dotaz
-  for (let i = 0; i < 100 && !queries.includes(zero.title); i++) await page.waitForTimeout(100);
+  await expect.poll(() => queries.includes(zero.title), { intervals: [50, 100] }).toBe(true);
   await page.waitForTimeout(150);
   const zKey = zero.year + '|' + zero.title;
   const z1 = await page.evaluate((k) => (JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k], zKey);
   b = await badgesOf(`m.title === ${JSON.stringify(zero.title)}`);
   ok('první prázdné hledání se neuloží ani neukáže', queries.filter((q) => q === zero.title).length === 1 && !z1 && !b.ribbon,
     JSON.stringify({ z1, n: queries.filter((q) => q === zero.title).length }));
-  await page.waitForFunction((k) => !!(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k], zKey, { timeout: 15000 }).catch(() => {});
+  await page.waitForFunction((k) => !!(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k], zKey, { timeout: 15000 });
   const z2 = await page.evaluate((k) => (JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k], zKey);
   b = await badgesOf(`m.title === ${JSON.stringify(zero.title)}`);
   ok('druhé prázdné hledání = Nedostupné', queries.filter((q) => q === zero.title).length === 2 && z2 && z2.n === 0 &&
@@ -199,7 +210,7 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   for (const m of two) {
     await focusTitle(m.title);
     await page.waitForFunction((k) => !!(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k],
-      m.year + '|' + m.title, { timeout: 15000 }).catch(() => {});
+      m.year + '|' + m.title, { timeout: 15000 });
   }
   const ribbonOf = async (title) => { const x = await badgesOf(`m.title === ${JSON.stringify(title)}`); return x.ribbon ? x.ribbon.text : null; };
   ok('verze bez označení jazyka = může mít dabing (ne „Bez dabingu")', await ribbonOf(noMark.title) === null, noMark.title);
@@ -224,38 +235,33 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
     // případ „Buddy": slepené „cztit" = taky jen titulky
     cur.title + ' (' + YEAR + ') horor Sci-Fi komedie cztit.mp4',
   ]);
-  await page.evaluate((k) => {
-    const m = JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}');
-    delete m[k];
-    localStorage.setItem('tizenprehrajto.avail5', JSON.stringify(m));
-  }, cur.year + '|' + cur.title);
-  await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(400);
-  await page.click('.pt-switch-row .pt-reco-switch');
-  await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
+  // Data vždy připravit až po odchodu ze staré stránky. Její poslední
+  // dávka zápisů by při pagehide přepsala ručně nastavenou cache.
+  const reopen = async (film, entry = null, trending = false) => {
+    await page.goto('https://prehrajto.cz/oblibena-videa/');
+    await ready(page);
+    await page.evaluate(({ film, entry, trending }) => {
+      const cache = JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}');
+      const key = film.year + '|' + film.title;
+      if (entry) cache[key] = { n: entry.n, d: entry.d, t: Date.now() - entry.age };
+      else delete cache[key];
+      localStorage.setItem('tizenprehrajto.avail5', JSON.stringify(cache));
+      if (trending) localStorage.setItem('tizenprehrajto.trending', JSON.stringify({ ids: [film.id], t: Date.now() }));
+    }, { film, entry, trending });
+    await page.click('.pt-switch-row .pt-reco-switch');
+    await rowsReady(page);
+  };
+  await reopen(cur);
   await focusTitle(cur.title);
   await page.waitForFunction((k) => !!(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k],
-    cur.year + '|' + cur.title, { timeout: 20000 }).catch(() => {});
-  await page.waitForTimeout(100);
+    cur.year + '|' + cur.title, { timeout: 20000 });
   const curEntry = await page.evaluate((k) => JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))[k], cur.year + '|' + cur.title);
   ok('letošní: dabing jiného roku/bez roku/pokračování se nepočítá, „cztit" = titulky → „Bez dabingu"',
     await ribbonOf(cur.title) === 'Bez dabingu' && curEntry && curEntry.n === 2 && curEntry.d === 0, cur.title + ' ' + JSON.stringify(curEntry));
 
   // 3. trvalá cache: 30 dní stará položka platí, bez fokusu žádný fetch
-  await page.evaluate(({ k }) => {
-    const m = JSON.parse(localStorage.getItem('tizenprehrajto.avail5'));
-    m[k] = { n: 0, d: 0, t: Date.now() - 30 * 864e5 };
-    localStorage.setItem('tizenprehrajto.avail5', JSON.stringify(m));
-  }, { k: old.year + '|' + old.title });
-  const reopen = async () => {
-    await page.goto('https://prehrajto.cz/oblibena-videa/');
-    await page.waitForTimeout(400);
-    await page.click('.pt-switch-row .pt-reco-switch');
-    await page.waitForSelector('.pt-reco-row--wide .pt-reco-card', { timeout: 15000 });
-    await page.waitForTimeout(1500);
-  };
   queries.length = 0;
-  await reopen();
+  await reopen(old, { n: 0, d: 0, age: 30 * 864e5 });
   b = await badgesOf(`m.title === ${JSON.stringify(old.title)}`);
   ok('stará položka (30 dní) se ukáže z cache', b && b.ribbon && b.ribbon.text === 'Nedostupné' && b.ribbon.bg === 'rgb(190, 30, 30)', JSON.stringify(b));
   ok('…a bez fokusu se nefetchuje', !queries.includes(old.title));
@@ -303,40 +309,35 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   }, { year: YEAR, skip: blocked.title });
   let dot = await dotOf(fresh.title);
   ok('nezjištěný titul: šedý puntík vlevo dole', dot && dot.bg === 'rgb(136, 136, 136)' && dot.left === 8 && dot.bottom === 8 && dot.w === 12, JSON.stringify(dot));
-  slowTitles.add(fresh.title);
+  let release;
+  slowTitles.set(fresh.title, new Promise(resolve => { release = resolve; }));
   await focusTitle(fresh.title);
-  for (let i = 0; i < 50 && !queries.includes(fresh.title); i++) await page.waitForTimeout(100);
-  await page.waitForTimeout(200);
+  await expect.poll(() => queries.includes(fresh.title)).toBe(true);
   dot = await dotOf(fresh.title);
+  release();
   ok('během hledání žlutý puntík', dot && dot.bg === 'rgb(255, 180, 0)', JSON.stringify(dot));
   await page.waitForFunction((k) => !!(JSON.parse(localStorage.getItem('tizenprehrajto.avail5') || '{}'))[k],
-    fresh.year + '|' + fresh.title, { timeout: 15000 }).catch(() => {});
-  await page.waitForTimeout(100);
+    fresh.year + '|' + fresh.title, { timeout: 15000 });
   ok('po načtení puntík zmizí', await dotOf(fresh.title) === null);
   ok('titul z cache je bez puntíku', await dotOf(old.title) === null);
 
-  const setEntry = (t, e) => page.evaluate(({ k, e }) => {
-    const m = JSON.parse(localStorage.getItem('tizenprehrajto.avail5'));
-    m[k] = Object.assign({}, e, { t: Date.now() - e.age });
-    delete m[k].age;
-    localStorage.setItem('tizenprehrajto.avail5', JSON.stringify(m));
-  }, { k: t.year + '|' + t.title, e });
-  const focusedFetch = async (t) => {
-    await reopen(); // mod drží cache v paměti – načíst znovu
-    const before = queries.filter((q) => q === t.title).length;
-    await focusTitle(t.title);
-    // limiter může mít po předchozím testu ještě pauzu – čekat až 4 s
-    for (let i = 0; i < 40 && queries.filter((q) => q === t.title).length === before; i++) await page.waitForTimeout(100);
-    return queries.filter((q) => q === t.title).length > before;
+  const focusedFetch = async (film, entry, expected, message) => {
+    await reopen(film, entry);
+    const count = () => queries.filter(q => q === film.title).length;
+    const before = count();
+    await focusTitle(film.title);
+    if (expected) {
+      await expect.poll(count, { message }).toBeGreaterThan(before);
+    } else {
+      // Čekáme přímo na hodiny stránky. Kontrola fokusu se spouští po 300 ms.
+      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 450)));
+      expect(count(), message).toBe(before);
+    }
   };
-  await setEntry(old, { n: 3, d: 2, age: 40 * 864e5 });
-  ok('dostupný s dabingem se při fokusu neobnovuje (ani 40 dní starý)', !(await focusedFetch(old)));
-  await setEntry(fresh, { n: 2, d: 0, age: 25 * 60 * 60 * 1000 });
-  ok('„Bez dabingu" starší než den se při fokusu ověří znovu', await focusedFetch(fresh));
-  await setEntry(fresh, { n: 0, d: 0, age: 23 * 60 * 60 * 1000 });
-  ok('„Nedostupné" mladší než den se neobnovuje', !(await focusedFetch(fresh)));
-  await setEntry(fresh, { n: 0, d: 0, age: 25 * 60 * 60 * 1000 });
-  ok('„Nedostupné" starší než den se při fokusu ověří znovu', await focusedFetch(fresh));
+  await focusedFetch(old, { n: 3, d: 2, age: 40 * 864e5 }, false, 'dostupný s dabingem se neobnovuje ani po 40 dnech');
+  await focusedFetch(fresh, { n: 2, d: 0, age: 25 * 3600000 }, true, '„Bez dabingu“ starší než den se ověří znovu');
+  await focusedFetch(fresh, { n: 0, d: 0, age: 23 * 3600000 }, false, '„Nedostupné“ mladší než den se neobnovuje');
+  await focusedFetch(fresh, { n: 0, d: 0, age: 25 * 3600000 }, true, '„Nedostupné“ starší než den se ověří znovu');
 
   // 4. „Doporučené": trend týdne + hodnocení ≥ 7 + CZ dabing
   const hot = await page.evaluate(({ year }) => {
@@ -345,13 +346,7 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
     return c ? { title: c.__ptMovie.title, year: c.__ptMovie.year, id: c.__ptMovie.id } : null;
   }, { year: YEAR });
   if (hot) {
-    await page.evaluate(({ hot }) => {
-      localStorage.setItem('tizenprehrajto.trending', JSON.stringify({ ids: [hot.id], t: Date.now() }));
-      const m = JSON.parse(localStorage.getItem('tizenprehrajto.avail5'));
-      m[hot.year + '|' + hot.title] = { n: 4, d: 2, t: Date.now() };
-      localStorage.setItem('tizenprehrajto.avail5', JSON.stringify(m));
-    }, { hot });
-    await reopen();
+    await reopen(hot, { n: 4, d: 2, age: 0 }, true);
     b = await badgesOf(`m.id === ${hot.id}`);
     ok('trend + hodnocení + dabing = žlutý štítek „Doporučené"', b.reco && b.reco.text === 'Doporučené' && b.reco.bg === 'rgb(255, 180, 0)' && !b.ribbon, JSON.stringify(b));
     const other = await badgesOf(`m.id !== ${hot.id} && m.year !== '${YEAR}'`);
@@ -360,10 +355,15 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
     ok('„Doporučené" – v Populárních není film s hodnocením ≥ 7', false);
   }
 
+});
+
+test('výsledky hledání, omezení webu a historie', async ({ browser }) => {
+  const { page, blockedTitles } = await setup(browser);
+  await page.goto('https://prehrajto.cz/oblibena-videa/');
   // 5. hledání z posteru: nejlepší verze jako první zvýrazněná karta
   await page.evaluate(() => sessionStorage.setItem('pt-search-ctx', JSON.stringify({ title: 'Testfilm', orig: '', year: '2019', t: Date.now() })));
   await page.goto('https://prehrajto.cz/hledej/Testfilm');
-  await page.waitForTimeout(1200);
+  await ready(page);
   const best = await page.evaluate(() => {
     const ws = document.querySelectorAll('.video-listing > .video-wrapper');
     const first = ws[0];
@@ -423,7 +423,7 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   // hledání omezené webem: hláška místo prázdné stránky + nový pokus
   blockedTitles.add('Blokovano');
   await page.goto('https://prehrajto.cz/hledej/Blokovano');
-  await page.waitForTimeout(1800);
+  await page.waitForSelector('#pt-blocked');
   const notice = await page.evaluate(() => {
     const el = document.getElementById('pt-blocked');
     return el ? { text: el.textContent, vis: el.getBoundingClientRect().height > 0 } : null;
@@ -431,7 +431,7 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   ok('omezené hledání: hláška „Příliš mnoho požadavků" s odpočtem', notice && notice.vis &&
     /Příliš mnoho požadavků/.test(notice.text) && /znovu za \d+ s/.test(notice.text), JSON.stringify(notice));
   blockedTitles.delete('Blokovano'); // web se mezitím uvolní
-  await page.waitForTimeout(3500);
+  await page.waitForSelector('.video-listing .video-wrapper');
   const retried = await page.evaluate(() => ({
     notice: !!document.getElementById('pt-blocked'),
     results: document.querySelectorAll('.video-listing .video-wrapper').length,
@@ -440,11 +440,11 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   ok('po odpočtu nový pokus – výsledky, hláška pryč', !retried.notice && retried.results > 0 && !retried.counter, JSON.stringify(retried));
 
   await page.goto('https://prehrajto.cz/hledej/Jinyfilm');
-  await page.waitForTimeout(1000);
+  await ready(page);
   ok('ruční hledání (bez kontextu) beze změny', await page.evaluate(() => !document.querySelector('.pt-best')));
 
   await page.goto('https://prehrajto.cz/hledej/Jedenfilm');
-  await page.waitForTimeout(800);
+  await ready(page);
   const one = await page.evaluate(() => {
     const w = document.querySelector('.video-listing > .video-wrapper');
     return { w: Math.round(w.getBoundingClientRect().width), list: Math.round(document.querySelector('.video-listing').getBoundingClientRect().width) };
@@ -457,13 +457,13 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   await page.route('https://prehrajto.cz/test-video/abc123', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body:
     `<!doctype html><html><head><meta property="og:image" content="https://thumb.prehrajto.cz/a/b/abc123/index/1.jpg"></head><body>
     <h1 class="h2 title"><span class="hide-for-large">Testovací video 2019 CZ</span><span class="show-for-large">Testovací video 2019 CZ</span></h1>
-    <div id="video-wrap"><div id="content_video"><video id="content_video_html5_api"></video></div></div></body></html>` }));
+    <div id="video-wrap"><div id="content_video"><video id="content_video_html5_api"></video></div></div>
+    <script>document.querySelector('video').play = function () { this.dispatchEvent(new Event('play')); };</script></body></html>` }));
   await page.goto('https://prehrajto.cz/test-video/abc123');
-  await page.waitForTimeout(800);
-  await page.evaluate(() => document.querySelector('video').dispatchEvent(new Event('play')));
-  await page.waitForTimeout(200);
+  await ready(page);
+  await page.waitForFunction(() => !!localStorage.getItem('tizenprehrajto.history'));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(1500);
+  await ready(page);
   const hist = await page.evaluate(() => {
     const box = document.getElementById('pt-history');
     if (!box) return null;
@@ -491,7 +491,7 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
   });
   await page.route('https://thumb.prehrajto.cz/neexistuje/**', (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(1500);
+  await ready(page);
   const broken = await page.evaluate(() => {
     const c = document.querySelector('#pt-history a.pt-hist-card');
     return { img: !!c.querySelector('img'), h: Math.round(c.querySelector('.pt-hist-thumb').getBoundingClientRect().height) };
@@ -505,7 +505,7 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
     localStorage.setItem('tizenprehrajto.history', JSON.stringify(h));
   });
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(1500);
+  await ready(page);
   const row = await page.evaluate(() => {
     const cs = document.querySelectorAll('#pt-history a.pt-hist-card');
     const r = document.querySelector('.pt-history-row').getBoundingClientRect();
@@ -513,7 +513,7 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
     return { n: cs.length, thumbH: Math.round(cs[0].querySelector('.pt-hist-thumb').getBoundingClientRect().height), visible };
   });
   ok('historie: max. 20 videí, náhled na 2/3 (~133 px), víc vedle sebe', row.n === 20 && row.thumbH >= 128 && row.thumbH <= 138 && row.visible >= 7, JSON.stringify(row));
-  for (let i = 0; i < 14; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(120); }
+  for (let i = 0; i < 14; i++) { await page.keyboard.press('ArrowRight'); }
   await page.waitForTimeout(500);
   const scrolled = await page.evaluate(() => {
     const el = document.activeElement;
@@ -526,8 +526,6 @@ const searchPage = (items) => `<!doctype html><html><head><title>hledej</title><
     scrolled.sl > 0 && scrolled.inView, JSON.stringify(scrolled));
   ok('mezera pod přepínači (ne nalepené)', hist && hist.gap >= 16, 'gap=' + (hist && hist.gap));
   await page.click('.pt-switch-row .pt-reco-switch');
-  await page.waitForTimeout(400);
+  await ready(page);
   ok('v doporučeních historie schovaná', await page.evaluate(() => getComputedStyle(document.getElementById('pt-history')).display === 'none'));
-
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

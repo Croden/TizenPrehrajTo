@@ -1,12 +1,10 @@
 // LG webOS build: zavaděč (přibalený mod / novější z CDN), kódy kláves
 // ovladače LG (Zpět 461, Channel 33/34), ukončení aplikace.
-// Spouštět z kořene repa po `npm run build:webos`: node tests/test_webos.js
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
-const { ok, CHROME, ROOT } = require('./helper');
+const { ok, expect, test, context, ready, pauseTimers, ROOT } = require('./helper');
 
-const LOADER = fs.readFileSync(path.join(ROOT, 'build/webos/webOSUserScripts/userScript.js'), 'utf8');
+const LOADER = require('../scripts/loader')();
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const CDN = 'https://cdn.jsdelivr.net/gh/Croden/TizenPrehrajTo@main/';
 
@@ -29,7 +27,7 @@ const press = (page, code) => page.evaluate((c) => {
 }, code);
 
 async function newCtx(browser, webos, cdn) {
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  const ctx = await context(browser);
   if (webos) await ctx.addInitScript(() => { window.PalmSystem = {}; });
   await ctx.addInitScript(LOADER);
   await ctx.route('https://prehrajto.cz/oblibena-videa/', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: favHtml }));
@@ -45,36 +43,36 @@ async function newCtx(browser, webos, cdn) {
   return ctx;
 }
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
+test('webos', async ({ browser }) => {
 
   // 1. webOS: přibalený mod běží, klávesy LG
   let ctx = await newCtx(browser, true);
   let page = await ctx.newPage();
+  await pauseTimers(page);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(1200);
+  await page.clock.runFor(1200);
   ok('zavaděč spustí přibalený mod', await page.evaluate(() => document.body.classList.contains('pt-favorites') && !!window.__TIZENPREHRAJTO__));
   ok('start aplikace = doporučení (brána hesla)', await page.evaluate(() => document.body.classList.contains('pt-reco')));
   ok('tmavý motiv: data-theme=dark i bez cookie', await page.evaluate(() => document.documentElement.getAttribute('data-theme') === 'dark'));
   ok('tmavý motiv: cookie theme=dark nastavena', await page.evaluate(() => /(^|; )theme=dark/.test(document.cookie)));
   await press(page, 461); // Zpět v poli hesla = jen zavřít klávesnici
   await press(page, 461); // Zpět v doporučení = na oblíbená
-  await page.waitForTimeout(300);
+  await page.clock.runFor(300);
   ok('Zpět (461) zavře doporučení', !(await page.evaluate(() => document.body.classList.contains('pt-reco'))));
   await page.evaluate(() => { window.close = () => { window.__closed = true; }; });
   await press(page, 461);
   ok('Zpět (461) na oblíbených ukončí aplikaci (window.close)', await page.evaluate(() => window.__closed === true));
 
   await page.goto('https://prehrajto.cz/film/abc');
-  await page.waitForTimeout(1000);
+  await page.clock.runFor(1000);
   await press(page, 34);
-  await page.waitForTimeout(200);
+  await page.clock.runFor(200);
   const osd1 = await page.evaluate(() => (document.getElementById('pt-osd') || {}).textContent || '');
   ok('Channel ▼ (34) přepíná titulky', /^Titulky/.test(osd1), osd1);
   await press(page, 33);
-  await page.waitForTimeout(200);
+  await page.clock.runFor(200);
   const osd2 = await page.evaluate(() => (document.getElementById('pt-osd') || {}).textContent || '');
   ok('Channel ▲ (33) přepíná zvukovou stopu', /zvukov/i.test(osd2), osd2);
   ok('bez chyb JS', errors.length === 0, errors.join(' | '));
@@ -83,10 +81,11 @@ async function newCtx(browser, webos, cdn) {
   // 2. mimo webOS (PC/Tizen) jsou 33/34 PageUp/PageDown – nic nepřepínají
   ctx = await newCtx(browser, false);
   page = await ctx.newPage();
+  await pauseTimers(page);
   await page.goto('https://prehrajto.cz/film/abc');
-  await page.waitForTimeout(1000);
+  await page.clock.runFor(1000);
   await press(page, 34);
-  await page.waitForTimeout(200);
+  await page.clock.runFor(200);
   ok('mimo webOS PageDown nepřepíná titulky', !(await page.evaluate(() => !!document.getElementById('pt-osd'))));
   await ctx.close();
 
@@ -94,30 +93,36 @@ async function newCtx(browser, webos, cdn) {
   const cdnCode = 'window.__ptCdnMod = (window.__ptCdnMod || 0) + 1;';
   ctx = await newCtx(browser, true, { version: '99.0.0', code: cdnCode });
   page = await ctx.newPage();
+  await pauseTimers(page);
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(4500);
+  const download = page.waitForResponse(CDN + "dist/userScript.js");
+  await page.clock.runFor(4500);
+  await (await download).finished();
+  await expect.poll(() => page.evaluate(() => !!localStorage.getItem('tizenprehrajto.webosMod'))).toBe(true);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('tizenprehrajto.webosMod') || 'null'));
   ok('novější verze z CDN uložena', stored && stored.v === '99.0.0' && stored.code.indexOf('__ptCdnMod') !== -1, JSON.stringify(stored && stored.v));
   ok('první spuštění ještě s přibalenou verzí', await page.evaluate(() => !window.__ptCdnMod && !!window.__TIZENPREHRAJTO__));
   const p2 = await ctx.newPage();
   await p2.goto('https://prehrajto.cz/oblibena-videa/');
-  await p2.waitForTimeout(800);
+  await p2.waitForFunction(() => window.__ptCdnMod === 1);
   ok('další spuštění běží verze z CDN', await p2.evaluate(() => window.__ptCdnMod === 1 && !window.__TIZENPREHRAJTO__));
   await ctx.close();
 
   // 4. rozbitý soubor na CDN se neuloží; starší uložená verze se ignoruje
   ctx = await newCtx(browser, true, { version: '99.0.1', code: 'function ( {' });
   page = await ctx.newPage();
+  await pauseTimers(page);
   await page.goto('https://prehrajto.cz/oblibena-videa/');
   await page.evaluate(() => localStorage.setItem('tizenprehrajto.webosMod', JSON.stringify({ v: '0.0.1', code: 'window.__old = 1;' })));
-  await page.waitForTimeout(4500);
+  const badDownload = page.waitForResponse(CDN + "dist/userScript.js");
+  await page.clock.runFor(4500);
+  await (await badDownload).finished();
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('tizenprehrajto.webosMod')).v);
   ok('rozbitá verze z CDN se neuloží', kept === '0.0.1', kept);
   const p3 = await ctx.newPage();
   await p3.goto('https://prehrajto.cz/oblibena-videa/');
-  await p3.waitForTimeout(800);
+  await p3.clock.runFor(500);
+  await ready(p3);
   ok('starší uložená verze se ignoruje (běží přibalená)', await p3.evaluate(() => !window.__old && !!window.__TIZENPREHRAJTO__));
   await ctx.close();
-
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

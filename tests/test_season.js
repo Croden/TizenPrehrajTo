@@ -1,11 +1,9 @@
 // Tematická (sezónní) řada doporučení: Vánoce 15. 11. – 31. 12. místo
 // „Rodinné": červený pás přes celou šířku se scénou (kopce, stromečky,
-// animovaný sáňkař) pod postery, trvale sněží; novinky jsou v sezóně šedé.
+// míček na saních a tučňák) pod postery, trvale sněží; novinky jsou v sezóně šedé.
 // Datum se podstrkuje přes window.__PT_NOW__.
-// Spouštět z kořene repa: node tests/test_season.js   (SHOT=<adresář> uloží screenshoty)
 const path = require('path');
-const { chromium } = require('playwright');
-const { loadMod, ok, CHROME } = require('./helper');
+const { loadMod, ok, expect, test, context, ready, rowsReady } = require('./helper');
 const MOD = loadMod();
 const SHOT = process.env.SHOT;
 
@@ -29,20 +27,20 @@ const pageHtml = `<!doctype html><html><head><title>x</title></head><body>
 </div></div></div></body></html>`;
 
 async function openReco(browser, now) {
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  const ctx = await context(browser);
   await ctx.addInitScript((t) => { window.__PT_NOW__ = t; }, now);
   await ctx.addInitScript(() => { window.__PT_SCRAPE__ = { perMin: 1000, concurrency: 2, pause: 1500 }; });
   await ctx.addInitScript(MOD);
   const page = await ctx.newPage();
   await page.route('https://prehrajto.cz/oblibena-videa/', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: pageHtml }));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(500);
+  await ready(page);
   await page.locator('.pt-switch-row .pt-reco-switch').click();
-  await page.waitForTimeout(300);
+  await ready(page);
   await page.fill('#pt-reco-pass', 'test');
   await page.click('#pt-reco-gate button');
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(1500);
+  await rowsReady(page);
   return { ctx, page };
 }
 
@@ -62,8 +60,7 @@ const snow = (page) => page.evaluate(() => {
     css: !!document.getElementById('pt-theme-css'), count: document.querySelectorAll('.pt-snow').length };
 });
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
+test('season', async ({ browser }) => {
 
   // ----- v sezóně (1. 12.) -----
   let { ctx, page } = await openReco(browser, new Date(2026, 11, 1, 12).getTime());
@@ -93,7 +90,8 @@ const snow = (page) => page.evaluate(() => {
   ok('vánoční filmy načtené z TMDB', r.cards > 5, 'cards=' + r.cards);
   ok('fokus na 1. kartě vánoční řady', await page.evaluate(() => !!document.activeElement.closest('.pt-reco-row--xmas')));
 
-  await page.waitForTimeout(800);
+  await ready(page);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.pt-snow')).opacity === '1');
   let s = await snow(page);
   ok('sníh padá ve vánoční řadě', s.el && s.inRow && s.flakes === 40 && s.css && s.opacity === 1, JSON.stringify(s));
   const moving = await page.evaluate(() => new Promise((res) => {
@@ -103,25 +101,60 @@ const snow = (page) => page.evaluate(() => {
   }));
   ok('vločky se hýbou', moving);
 
-  // sáňkař: jede po terénu, střídá pózu jízda/chůze, pořád dokola
-  const sled = (t) => page.evaluate((t) => {
-    document.getAnimations().forEach((a) => { if (/pt-xmas-(pos|tilt|ride|walk)$/.test(a.animationName)) { a.pause(); a.currentTime = t * 1000; } });
-    const m = new DOMMatrix(getComputedStyle(document.querySelector('.pt-xmas-sled')).transform);
-    return { x: Math.round(m.m41), y: Math.round(m.m42),
-      ride: +getComputedStyle(document.querySelector('.pt-xmas-ride')).opacity,
-      walk: +getComputedStyle(document.querySelector('.pt-xmas-walk')).opacity };
+  // Vzorkujeme přímo čas CSS animací. Rychlost testovacího stroje nemění polohu postav.
+  const scene = t => page.evaluate(t => {
+    document.getAnimations().forEach(a => {
+      if (a.animationName.indexOf('pt-xmas-') !== 0) return;
+      a.pause();
+      a.currentTime = t * 1000;
+    });
+    const pos = name => {
+      const el = document.querySelector('.pt-xmas-' + name);
+      const m = new DOMMatrix(getComputedStyle(el).transform);
+      return { x: m.e, y: m.f, xx: m.a, yy: m.d, angle: Math.atan2(m.b, m.a) };
+    };
+    return { sled: pos('sled'), ball: pos('ball'), roll: pos('roll'), eyes: pos('gaze'),
+      penguin: pos('penguin'), face: pos('turn'), waddle: pos('waddle'), blink: pos('penguin-eyes') };
   }, t);
-  const s0 = await sled(0), s1 = await sled(3.5), s2 = await sled(10), s3 = await sled(16.5);
-  ok('sáňkař sjede z kopce (doprava a dolů) a sedí na saních', s1.x > s0.x + 300 && s1.y > s0.y + 20 && s0.ride === 1 && s1.ride === 1 && s1.walk === 0,
-    JSON.stringify([s0, s1]));
-  ok('pak jde se saněmi zpátky nahoru', s2.x < s1.x && s2.x > s0.x && s2.walk === 1 && s2.ride === 0, JSON.stringify(s2));
-  ok('nahoře si sedne a čeká na další jízdu', s3.x === s0.x && s3.y === s0.y && s3.ride === 1 && s3.walk === 0, JSON.stringify(s3));
+  const start = await scene(0), bottom = await scene(3.5), uphill = await scene(10), back = await scene(16.5);
+  for (const pose of [start, bottom, back]) {
+    expect(Math.abs(pose.ball.x - pose.sled.x)).toBeLessThan(8);
+    expect(pose.sled.y - pose.ball.y).toBeCloseTo(28, 0);
+  }
+  expect(bottom.sled.x - start.sled.x).toBeGreaterThan(300);
+  expect(bottom.sled.y - start.sled.y).toBeGreaterThan(25);
+  expect(uphill.sled.x).toBeLessThan(bottom.sled.x);
+  expect(uphill.sled.x).toBeGreaterThan(start.sled.x);
+  expect(uphill.sled.x - uphill.ball.x).toBeGreaterThan(45);
+  expect(back.sled).toEqual(start.sled);
+  expect(back.ball).toEqual(start.ball);
+  expect((await scene(4.32)).ball.y).toBeLessThan(bottom.ball.y);
+  expect((await scene(15.3)).ball.y).toBeLessThan(back.ball.y);
+  expect((await scene(1)).eyes.x).toBeGreaterThan(0);
+  expect(uphill.eyes.x).toBeLessThan(0);
+  const next = await scene(10.3);
+  const distance = Math.hypot(next.ball.x - uphill.ball.x, next.ball.y - uphill.ball.y);
+  const angle = Math.atan2(Math.sin(next.roll.angle - uphill.roll.angle), Math.cos(next.roll.angle - uphill.roll.angle));
+  expect(-angle * 15).toBeCloseTo(distance, 0);
+  expect(next.eyes.angle).toBe(0);
+  expect((await scene(3)).penguin.x).toBeGreaterThan(start.penguin.x + 40);
+  expect((await scene(9)).penguin.x).toBeLessThan((await scene(7)).penguin.x - 25);
+  expect((await scene(3)).face.xx * (await scene(9)).face.xx).toBeLessThan(0);
+  expect(Math.abs((await scene(0.29)).waddle.angle)).toBeGreaterThan(0.08);
+  expect((await scene(4.04)).blink.yy).toBeLessThan(0.25);
+  expect((await scene(4.2)).blink.yy).toBe(1);
+  if (SHOT) {
+    for (const [phase, t] of [['ride', 1.2], ['jump', 4.32], ['roll', 11.6], ['top', 15.3]]) {
+      await scene(t);
+      await page.locator('.pt-reco-decor').screenshot({ path: path.join(SHOT, 'season-' + phase + '.png') });
+    }
+  }
   await page.evaluate(() => document.getAnimations().forEach((a) => { if (/pt-xmas/.test(a.animationName)) a.play(); }));
   const anim = await page.evaluate(() => {
     const sprites = Array.from(document.querySelectorAll('.pt-xmas-sprite'));
     const isStar = (p) => p.getAttribute('fill') === '#ffb400' && /^M30 -6/.test(p.getAttribute('d'));
     const trees = sprites.filter((e) => e.querySelector('path[fill="#1f9a4d"]'));
-    const snowman = sprites.filter((e) => e.querySelector('path[fill="#ff8a1f"]'))[0];
+    const snowman = document.querySelector('.pt-xmas-snowman');
     return { sled: getComputedStyle(document.querySelector('.pt-xmas-sled')).animationIterationCount,
       trees: trees.length, sway: trees.filter((e) => getComputedStyle(e).animationName === 'pt-xmas-sway').length,
       stars: trees.filter((e) => Array.from(e.querySelectorAll('path')).some(isStar)).length,
@@ -129,12 +162,13 @@ const snow = (page) => page.evaluate(() => {
       faces: trees.filter((e) => e.querySelector('[fill="#0d3b1e"], [stroke="#0d3b1e"]')).length,
       outlined: trees.filter((e) => e.querySelector('path[stroke="#fff"]') && e.querySelector('path[stroke="#222"]')).length,
       snowman: snowman ? getComputedStyle(snowman).animationName : null,
-      snowmanInk: !!(snowman && snowman.querySelector('path[stroke="#fff"]') && snowman.querySelector('path[stroke="#222"]')) };
+      knitHat: !!(snowman && ['#1f5b3d', '#d8b45c', '#c2252f'].every(color => snowman.querySelector('[fill="' + color + '"]'))),
+      presents: !!document.querySelector('.pt-xmas-gifts svg') };
   });
-  ok('animace sáňkaře běží dokola', anim.sled === 'infinite');
+  ok('animace saní běží dokola', anim.sled === 'infinite');
   ok('všechny stromečky se pohupují, sněhulák stojí', anim.trees >= 8 && anim.sway === anim.trees && anim.snowman === 'none', JSON.stringify(anim));
   ok('hvězdu a ozdoby má jen jeden stromeček, žádný nemá obličej', anim.stars === 1 && anim.balls === 1 && anim.faces === 0, JSON.stringify(anim));
-  ok('stromečky i sněhulák: tmavá linka s bílým obrysem', anim.outlined === anim.trees && anim.snowmanInk, JSON.stringify(anim));
+  ok('stromečky s obrysem, plzeňská čepice a dárky', anim.outlined === anim.trees && anim.knitHat && anim.presents, JSON.stringify(anim));
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'season-xmas.png') });
 
   // sníh běží trvale – i když fokus z řady odejde (dolů, na přepínače)
@@ -159,13 +193,11 @@ const snow = (page) => page.evaluate(() => {
   ]) {
     ({ ctx, page } = await openReco(browser, date.getTime()));
     r = await firstRow(page);
-    await page.waitForTimeout(500);
+    await ready(page);
     s = await snow(page);
     ok(label, on ? (r.title === 'Vánoční' && s.el) : (r.title === 'Rodinné' && !/theme/.test(r.cls) && !r.decor && !s.el && r.rows === 16 &&
       r.news === 'Nově ke zhlédnutí:rgba(190, 30, 30, 0.5)'),
       JSON.stringify(r));
     await ctx.close();
   }
-
-  await browser.close();
-})();
+});

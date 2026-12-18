@@ -22,11 +22,27 @@
     "build:webos": "node build.js && node build-webos.js",
     "build:android": "node build.js && node build-android.js",
     "build:all": "node build.js && node build-webos.js && node build-android.js",
-    "purge": "curl -s https://purge.jsdelivr.net/gh/Croden/TizenPrehrajTo@main/package.json && curl -s https://purge.jsdelivr.net/gh/Croden/TizenPrehrajTo@main/dist/userScript.js && echo"
+    "purge": "curl -s https://purge.jsdelivr.net/gh/Croden/TizenPrehrajTo@main/package.json && curl -s https://purge.jsdelivr.net/gh/Croden/TizenPrehrajTo@main/dist/userScript.js && echo",
+    "dev": "node start.js --watch",
+    "dev:offline": "node start.js --watch --offline",
+    "check": "tsc && eslint src",
+    "test": "vitest run",
+    "test:ui": "npm run build && playwright test",
+    "test:live": "npm run build && node scripts/live.js",
+    "test:perf": "npm run build && playwright test --config playwright.perf.js",
+    "test:all": "npm run check && npm test && npm run test:ui && playwright test --config playwright.perf.js && node scripts/live.js",
+    "test:packages": "node build.js && node build-webos.js --verify && node build-android.js --verify"
   },
   "license": "MIT",
   "devDependencies": {
+    "@playwright/test": "^1.65.0",
     "@webos-tools/cli": "^3.2.6",
-    "playwright": "^1.65.0"
+    "acorn": "^8.19.2",
+    "eslint": "^9.39.5",
+    "playwright": "^1.65.0",
+    "rollup": "^4.71.1",
+    "typescript": "5.9",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^4.1.12"
   }
 }

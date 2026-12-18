@@ -12,32 +12,24 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const verify = process.argv.includes('--verify');
 const ROOT = __dirname;
 const APP = path.join(ROOT, 'android');
 const OUT_NAME = 'prehrajto-android.apk';
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const mod = fs.readFileSync(path.join(ROOT, 'dist', 'userScript.js'), 'utf8');
 
 const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || path.join(os.homedir(), 'Android', 'Sdk');
 if (!fs.existsSync(path.join(sdk, 'platforms'))) {
   console.error('Android SDK nenalezeno (' + sdk + ') – nastav ANDROID_HOME');
   process.exit(1);
 }
-if (!fs.existsSync(path.join(APP, 'keystore.properties'))) {
+if (!verify && !fs.existsSync(path.join(APP, 'keystore.properties'))) {
   console.error('Chybí android/keystore.properties (podpisový klíč) – bez něj nejde APK podepsat');
   process.exit(1);
 }
 
-const loader = fs.readFileSync(path.join(ROOT, 'webos', 'loader.js'), 'utf8')
-  .replace("/*__VERSION__*/ '0.0.0'", () => JSON.stringify(pkg.version))
-  .replace('/*__MOD__*/', () => mod);
-try {
-  new Function(loader);
-} catch (e) {
-  console.error('Syntaktická chyba v zavaděči: ' + e.message);
-  process.exit(1);
-}
+const loader = require('./scripts/loader')();
 const assets = path.join(APP, 'app', 'src', 'main', 'assets');
 fs.mkdirSync(assets, { recursive: true });
 fs.writeFileSync(path.join(assets, 'loader.js'), loader);
@@ -47,11 +39,18 @@ const v = pkg.version.split('.').map((n) => parseInt(n, 10) || 0);
 const versionCode = v[0] * 10000 + v[1] * 100 + v[2];
 
 execFileSync(path.join(APP, 'gradlew'), [
-  '--quiet', '--console=plain', 'assembleRelease',
+  '--quiet', '--console=plain', verify ? 'assembleDebug' : 'assembleRelease',
   '-PptVersionName=' + pkg.version,
   '-PptVersionCode=' + versionCode,
 ], { cwd: APP, stdio: 'inherit', env: Object.assign({}, process.env, { ANDROID_HOME: sdk }) });
 
+if (verify) {
+  const apk = path.join(APP, 'app/build/outputs/apk/debug/app-debug.apk');
+  const code = execFileSync('unzip', ['-p', apk, 'assets/loader.js']);
+  if (!code.equals(Buffer.from(loader))) throw Error('Nesouhlasí zavaděč v APK');
+  console.log('Android TV – zavaděč v ladicím APK souhlasí.');
+  process.exit(0);
+}
 const built = path.join(APP, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
 if (!fs.existsSync(built)) {
   console.error('Gradle nevyrobil podepsané APK');

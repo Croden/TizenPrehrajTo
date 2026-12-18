@@ -1,0 +1,70 @@
+/* ===== Výsledky vyhledávání – vyhledávání + filtry + videa ===== */
+body.pt-search .logo,
+body.pt-search .nav,
+body.pt-search #switch-theme-form,
+body.pt-search .header__section.show-for-large,
+body.pt-search main > .grid-x:not(:last-child) h1 {
+  display: none !important;
+}
+
+/* obsah přes celou šířku obrazovky (web omezuje .page na 1184 px) */
+body.pt-search .page,
+body.pt-favorites .page {
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+}
+
+body.pt-search .grid-container {
+  max-width: none !important;
+  width: 100% !important;
+  padding-left: 24px !important;
+  padding-right: 24px !important;
+}
+
+/* vyhledávání přes celou šířku (logo je schované) */
+body.pt-search .top-bar-left {
+  display: none !important;
+}
+
+body.pt-search .top-bar-right,
+body.pt-search .suggest-wrapper,
+body.pt-search .suggest,
+body.pt-search .form-search,
+body.pt-search .form__group--search {
+  width: 100% !important;
+  max-width: none !important;
+  float: none !important;
+}
+
+body.pt-search input.video-search-phrase {
+  width: 100% !important;
+}
+
+/* tlačítko filtrů ve výsledcích – stejné žluté zvýraznění jako
+   aktivní přepínač/filtr na oblíbených */
+body.pt-search .button--filters {
+  background: #ffb400 !important;
+  border: 2px solid #ffb400 !important;
+  border-radius: 8px;
+  color: #000 !important;
+  /* proporce jako přepínače na oblíbených (.pt-switch) */
+  font-size: 18px !important;
+  line-height: 1.2 !important;
+  padding: 6px 20px !important;
+  margin: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+/* ikonka filtru pryč – stačí text, jako u ostatních tlačítek */
+body.pt-search .button--filters img,
+body.pt-search .button--filters svg,
+body.pt-search .button--filters .icon {
+  display: none !important;
+}
+
+body.pt-search .button--filters:focus {
+  outline: 4px solid #ffb400 !important;
+  outline-offset: 3px;
+}

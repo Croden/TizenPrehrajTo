@@ -1,0 +1,20 @@
+/* ===== Hledání z posteru – nejlepší verze jako první karta =====
+   Červený rámeček stejné šířky/odsazení jako žlutý fokus (při fokusu ho
+   nahradí). Kreslí se přes box-shadow – ten na rozdíl od outline sleduje
+   border-radius i na starém Tizen Chromium; pozadí jako poster při fokusu. */
+body.pt-search .video-listing > .video-wrapper.pt-best a.video--link {
+  display: block;
+  padding: 8px;
+  background: #1a1a1a;
+  border-radius: 8px;
+  outline: none !important;
+  box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 8px #be1e1e;
+}
+
+body.pt-search .video-listing > .video-wrapper.pt-best a.video--link:focus,
+body.pt-search .video-listing > .video-wrapper.pt-best a.video--link:hover {
+  outline: none !important;
+  /* žlutý fokus uvnitř, vně zůstává 2 px červené – pořád poznat, že je
+     to nejlepší verze */
+  box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 6px #ffb400, 0 0 0 8px #be1e1e;
+}

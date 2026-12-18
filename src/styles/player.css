@@ -1,0 +1,139 @@
+/* ===== Video stránka – fullscreen player + titulek + hodnocení ===== */
+body.pt-video {
+  overflow: hidden !important;
+}
+
+body.pt-video #video-player-row {
+  position: fixed;
+  inset: 0;
+  margin: 0 !important;
+  z-index: 9000;
+  background: #000;
+}
+
+body.pt-video #video-player-row .cell,
+body.pt-video .video--detail,
+body.pt-video #video-wrap {
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+body.pt-video #content_video {
+  width: 100vw !important;
+  height: 100vh !important;
+  padding-top: 0 !important;
+}
+
+body.pt-video #content_video video {
+  object-fit: contain;
+  width: 100%;
+  height: 100%;
+}
+
+/* Ovládací lišta video.js: při přehrávání schovaná (zbytečně se
+   překresluje), ukáže se při pauze a krátce při přetáčení šipkami */
+body.pt-video .vjs-control-bar,
+body.pt-video .vjs-big-play-button {
+  display: none !important;
+}
+
+body.pt-video.pt-paused .vjs-control-bar,
+body.pt-video.pt-seeking .vjs-control-bar {
+  display: flex !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  font-size: 13px;
+}
+
+/* vrstva s titulky (video.js) musí zůstat viditelná i se schovanou
+   ovládací lištou */
+body.pt-video .vjs-text-track-display {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  z-index: 9002;
+}
+
+/* vlastní titulky modu (TV nevykreslí stopy webu) – nad videem, při
+   pauze výš, ať je nepřekryje ovládací lišta */
+#pt-subs {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 56px;
+  z-index: 9003;
+  text-align: center;
+  pointer-events: none;
+}
+
+body.pt-video #pt-subs.pt-subs--on {
+  display: block;
+}
+
+body.pt-video.pt-paused #pt-subs,
+body.pt-video.pt-seeking #pt-subs {
+  bottom: 120px;
+}
+
+/* jako na streamovacích službách: bez výrazného boxu, bílé písmo
+   s tmavým obrysem (víc stínů = obrys; -webkit-text-stroke kreslí na TV
+   hrubě) a jemné podložení kvůli čitelnosti na světlé scéně */
+.pt-subs-text {
+  display: inline-block;
+  max-width: 76%;
+  padding: 2px 14px;
+  font-size: 36px;
+  line-height: 1.28;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: #fff;
+  white-space: pre-line;
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: 6px;
+  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
+    0 2px 6px rgba(0, 0, 0, 0.9);
+}
+
+/* Titulek a hodnocení jako overlay – viditelné jen při pauze */
+body.pt-video h1.title {
+  position: fixed;
+  top: 22px;
+  left: 38px;
+  max-width: 1344px;
+  z-index: 9001;
+  color: #fff !important;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  transition: opacity 0.3s;
+  margin: 0;
+}
+
+body.pt-video h1.title span {
+  color: #fff !important;
+}
+
+body.pt-video .rate {
+  position: fixed;
+  top: 22px;
+  right: 38px;
+  z-index: 9001;
+  color: #fff !important;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  transition: opacity 0.3s;
+  background: rgba(0, 0, 0, 0.5);
+  padding: 6px 12px;
+  border-radius: 6px;
+}
+
+body.pt-video .rate span {
+  color: #fff !important;
+}
+
+body.pt-video:not(.pt-paused) h1.title,
+body.pt-video:not(.pt-paused) .rate {
+  opacity: 0;
+  pointer-events: none;
+}

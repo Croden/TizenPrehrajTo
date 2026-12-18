@@ -1,13 +1,11 @@
 // Android TV build: zavaděč v assets aplikace, ukončení přes most
 // PtAndroid, přepis viewportu na 1920 px. Klávesy překládá na kódy Tizenu
 // už aplikace (android/…/MainActivity.java) – tady se posílají rovnou ty.
-// Spouštět z kořene repa po `npm run build:android`: node tests/test_android.js
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
-const { ok, CHROME, ROOT } = require('./helper');
+const { ok, test, context, pauseTimers, ROOT } = require('./helper');
 
-const LOADER = fs.readFileSync(path.join(ROOT, 'android/app/src/main/assets/loader.js'), 'utf8');
+const LOADER = require('../scripts/loader')();
 const JAVA = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/cz/croden/prehrajto/MainActivity.java'), 'utf8');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
@@ -29,9 +27,8 @@ const press = (page, code) => page.evaluate((c) => {
   (document.activeElement || document.body).dispatchEvent(ev);
 }, code);
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+test('android', async ({ browser }) => {
+  const ctx = await context(browser);
   await ctx.addInitScript(() => {
     window.PtAndroid = { exit: function () { window.__ptExit = (window.__ptExit || 0) + 1; } };
     window.close = function () { window.__closed = true; };
@@ -43,10 +40,11 @@ const press = (page, code) => page.evaluate((c) => {
   await ctx.route('https://cdn.jsdelivr.net/**', (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ version: VERSION }) }));
 
   const page = await ctx.newPage();
+  await pauseTimers(page);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(1200);
+  await page.clock.runFor(1200);
 
   ok('zavaděč v APK má přibalenou aktuální verzi', LOADER.indexOf('BUNDLED_VERSION = ' + JSON.stringify(VERSION)) !== -1);
   ok('skript viewportu jde z Javy složit a je platný JS', VIEWPORT_JS.length > 100 && (() => { try { new Function(VIEWPORT_JS); return true; } catch (e) { return false; } })());
@@ -58,18 +56,16 @@ const press = (page, code) => page.evaluate((c) => {
 
   await press(page, 10009); // Zpět v poli hesla = jen zavřít klávesnici
   await press(page, 10009); // Zpět v doporučení = na oblíbená
-  await page.waitForTimeout(300);
+  await page.clock.runFor(300);
   ok('Zpět zavře doporučení, aplikace běží dál', await page.evaluate(() => !document.body.classList.contains('pt-reco') && !window.__ptExit));
   await press(page, 10009);
   ok('Zpět na oblíbených ukončí aplikaci přes PtAndroid.exit()', await page.evaluate(() => window.__ptExit === 1 && !window.__closed));
 
   await page.goto('https://prehrajto.cz/bez-viewportu');
-  await page.waitForTimeout(500);
+  await page.clock.runFor(500);
   ok('stránka bez meta viewport ho dostane', await page.evaluate(() => {
     const m = document.querySelectorAll('meta[name=viewport]');
     return m.length === 1 && m[0].getAttribute('content') === 'width=1920';
   }));
   ok('bez chyb JS', errors.length === 0, errors.join(' | '));
-
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

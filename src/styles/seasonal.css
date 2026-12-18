@@ -1,0 +1,218 @@
+/* tematický (sezónní) pás – pozadí, malůvky i sníh přes celou šířku
+   stránky až k levému kraji, bez zaoblení; dole místo na scénu
+   (XMAS_H v christmas.ts). Pozadí nese .pt-reco-bleed, který JS
+   natáhne doleva (setupThemeRow); obsah řady je nad ním. */
+.pt-reco-row--theme {
+  padding: 4px 12px 100px;
+  margin-left: -12px;
+}
+
+.pt-reco-row--theme .pt-reco-row-title,
+.pt-reco-row--theme .pt-reco-strip {
+  position: relative;
+  z-index: 1;
+}
+
+.pt-reco-bleed {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: -12px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Vánoce: červený pás (stejná červená jako box novinek) */
+.pt-reco-row--xmas .pt-reco-bleed {
+  background: rgba(190, 30, 30, 0.5);
+}
+
+/* scéna pod postery */
+.pt-reco-decor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 104px;
+}
+
+.pt-reco-decor svg {
+  display: block;
+}
+
+.pt-xmas-sprite {
+  position: absolute;
+}
+
+/* stromečky se pohupují (otáčení kolem paty); sněhulák stojí */
+.pt-xmas-sway {
+  transform-origin: 50% 100%;
+  animation: pt-xmas-sway 3.6s ease-in-out infinite alternate;
+}
+
+@keyframes pt-xmas-sway {
+  from { transform: rotate(-4deg); }
+  to { transform: rotate(4deg); }
+}
+
+/* Dráhy na svahu generuje christmas.ts. Saně a míček se pohybují
+   samostatně, aby mohl míček seskočit a vytáhnout saně nahoru. */
+.pt-xmas-actors div {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.pt-xmas-actors .pt-xmas-sled {
+  left: -26px;
+  top: -16px;
+  transform-origin: 26px 16px;
+  animation: pt-xmas-sled 18s linear infinite;
+}
+
+.pt-xmas-actors .pt-xmas-rope {
+  width: 25px;
+  height: 2px;
+  left: -21px;
+  top: 4px;
+  background: #28170e;
+  transform-origin: 100% 50%;
+  animation: pt-xmas-rope 18s linear infinite;
+}
+
+.pt-xmas-actors .pt-xmas-ball {
+  left: -16px;
+  top: -16px;
+  animation: pt-xmas-ball 18s linear infinite;
+}
+
+.pt-xmas-bounce {
+  width: 32px;
+  height: 32px;
+  transform-origin: 50% 100%;
+  animation: pt-xmas-bounce 18s linear infinite;
+}
+
+@keyframes pt-xmas-bounce {
+  0%, 21%, 22%, 25.8%, 27.5%, 82%, 83%, 86.8%, 88.5%, 100% { transform: scale(1); }
+  21.6%, 82.6% { transform: scale(1.05, 0.94); }
+  26.2%, 87.2% { transform: scale(1.11, 0.87); }
+  26.9%, 87.9% { transform: scale(0.98, 1.03); }
+}
+
+.pt-xmas-roll {
+  width: 32px;
+  height: 32px;
+  animation: pt-xmas-roll 18s linear infinite;
+}
+
+.pt-xmas-actors .pt-xmas-gaze {
+  left: 10px;
+  top: 9px;
+  animation: pt-xmas-gaze 18s ease-in-out infinite;
+}
+
+@keyframes pt-xmas-gaze {
+  0%, 16%, 89%, 100% { transform: translateX(0); }
+  3%, 13% { transform: translate(4px, 1px); }
+  20%, 81% { transform: translate(-4px, -1px); }
+  83%, 86% { transform: translate(4px, -1px); }
+}
+
+.pt-xmas-ball-eyes {
+  animation: pt-xmas-blink 3.7s steps(1) infinite;
+}
+
+@keyframes pt-xmas-blink {
+  0% { transform: scaleY(1); }
+  96.76% { transform: scaleY(0.15); }
+}
+
+.pt-xmas-actors .pt-xmas-penguin {
+  left: -21px;
+  top: -37px;
+  animation: pt-xmas-penguin 12.6s linear infinite;
+}
+
+/* Ballness WADDLE – kolébání o 0,1 rad, dva drobné poskoky za periodu. */
+.pt-xmas-waddle {
+  width: 42px;
+  height: 37px;
+  transform-origin: 50% 100%;
+  animation: pt-xmas-waddle 1.164s ease-in-out infinite;
+}
+
+@keyframes pt-xmas-waddle {
+  0%, 50%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-1.8px) rotate(5.73deg); }
+  75% { transform: translateY(-1.8px) rotate(-5.73deg); }
+}
+
+.pt-xmas-turn {
+  width: 42px;
+  animation: pt-xmas-turn 12.6s steps(1) infinite;
+}
+
+@keyframes pt-xmas-turn {
+  0% { transform: scaleX(-1); }
+  50%, 100% { transform: scaleX(1); }
+}
+
+.pt-xmas-actors .pt-xmas-penguin-eyes {
+  left: 12.7px;
+  top: 8.7px;
+  animation: pt-xmas-penguin-blink 4.1s steps(1) infinite;
+}
+
+@keyframes pt-xmas-penguin-blink {
+  0% { transform: scaleY(1); }
+  97.07% { transform: scaleY(0.196); }
+}
+
+/* padající sníh přes celý pás (vločky a jejich @keyframes generuje
+   buildRecoSnow), běží trvale; při vzniku se rozsvítí přes opacity */
+.pt-snow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+
+.pt-snow--on {
+  opacity: 1;
+}
+
+.pt-snow i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  background: #fff;
+  border-radius: 50%;
+}
+
+.pt-reco-row {
+  position: relative;
+  margin: 0 0 22px;
+}
+
+.pt-reco-row-title {
+  color: #fff;
+  font-size: 22px;
+  margin: 12px 0 8px;
+}
+
+.pt-reco-strip {
+  display: flex;
+  overflow: hidden;
+  padding: 8px 4px;
+}

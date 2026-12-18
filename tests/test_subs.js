@@ -1,8 +1,7 @@
 // Vlastní titulky na stránce videa (TV nevykreslí stopy webu): stažení
 // VTT/SRT, vykreslení podle času videa, přepínání ChannelDown, bezpečné
-// značky, windows-1250. Spouštět z kořene repa: node tests/test_subs.js
-const { chromium } = require('playwright');
-const { loadMod, ok, CHROME } = require('./helper');
+// značky, windows-1250. Spouštět z kořene repa: npm run test:ui -- test_subs.js
+const { loadMod, ok, test, context } = require('./helper');
 const MOD = loadMod();
 
 const VTT = `WEBVTT
@@ -34,9 +33,8 @@ const videoHtml = `<!doctype html><html><head><title>video</title></head><body>
   ] };
 </script></body></html>`;
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+test('subs', async ({ browser }) => {
+  const ctx = await context(browser);
   await ctx.addInitScript(MOD);
   const page = await ctx.newPage();
   const errors = [];
@@ -116,5 +114,4 @@ const videoHtml = `<!doctype html><html><head><title>video</title></head><body>
   ok('při pauze výš nad lištou', s.bottom > low, low + ' → ' + s.bottom);
 
   ok('bez chyb JS', errors.length === 0, errors.join(' | '));
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

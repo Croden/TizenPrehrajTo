@@ -1,0 +1,106 @@
+/* ===== Mřížka videí (oblíbená i vyhledávání): 5 karet vedle sebe,
+   zarovnané doleva; .pt-fav-grid přidává na oblíbených skript ===== */
+body.pt-favorites .pt-fav-grid,
+body.pt-search .video-listing {
+  display: flex !important;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  width: auto !important;
+  max-width: none !important;
+  margin: 0 8px !important;
+}
+
+/* ve hledání je .grid-container flex řádek – .video-listing by se
+   smrskl na obsah a při pár výsledcích by karty (20 % šířky) byly menší;
+   takhle má vždy celou šířku */
+body.pt-search .video-listing {
+  -webkit-box-flex: 1;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* obal karty = 1/5 řádku, mezery tvoří jeho padding (16 px mezi kartami);
+   vnitřní kontejner webu má vlastní margin 12 px – ten pryč, jinak karta
+   přetéká obal */
+body.pt-favorites .pt-fav-grid > *,
+body.pt-search .video-listing > .video-wrapper {
+  flex: 0 0 auto;
+  width: 20% !important;
+  max-width: none !important;
+  margin: 0 0 16px !important;
+  padding: 0 8px !important;
+}
+
+body.pt-favorites .video__picture--container,
+body.pt-search .video__picture--container {
+  margin: 0 !important;
+}
+
+body.pt-favorites .video-wrapper .video,
+body.pt-search .video-wrapper .video,
+body.pt-favorites .video__picture--container,
+body.pt-search .video__picture--container,
+body.pt-favorites .video__title,
+body.pt-search .video__title {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+/* karta: do thumbnailu nic nezasahuje – pod ním délka vlevo,
+   HD/lajky/velikost vpravo, pak teprve název */
+body.pt-favorites .video__header,
+body.pt-search .video__header {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+body.pt-favorites .video__header .video__picture,
+body.pt-search .video__header .video__picture {
+  width: 100% !important;
+}
+
+body.pt-favorites .video__header img.thumb,
+body.pt-search .video__header img.thumb {
+  width: 100% !important;
+  height: auto !important;
+}
+
+body.pt-favorites .video__header .video__tag,
+body.pt-search .video__header .video__tag,
+body.pt-favorites .video__header .video__tag--others,
+body.pt-search .video__header .video__tag--others {
+  position: static !important;
+  margin: 5px 0 0 !important;
+}
+
+body.pt-favorites .video__header .video__tag--time,
+body.pt-search .video__header .video__tag--time {
+  margin-right: auto !important;
+}
+
+body.pt-favorites .video__header .video__tag--others,
+body.pt-search .video__header .video__tag--others {
+  display: flex !important;
+  align-items: center;
+}
+
+body.pt-favorites .video__header .video__tag--size,
+body.pt-search .video__header .video__tag--size {
+  margin-left: 8px !important;
+}
+
+/* ikonka kvality (HD) je zbytečná (selektor s .video__header musí
+   přebít display:inline-flex štítků výše) */
+body.pt-favorites .video__tag--format,
+body.pt-search .video__tag--format,
+body.pt-favorites .video__header .video__tag--format,
+body.pt-search .video__header .video__tag--format {
+  display: none !important;
+}
+
+/* ikona play překrývala thumbnail */
+body.pt-favorites .video__play,
+body.pt-search .video__play {
+  display: none !important;
+}

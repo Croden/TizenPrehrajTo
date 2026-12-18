@@ -2,9 +2,9 @@
 // stránky vloží dist/userScript.js stejně jako TizenBrew na TV (inline
 // <script> na začátku <head>). Otevři v běžném prohlížeči:
 //
-//   http://localhost:3003/__tv   – vycentrovaný box 1920×1080 (TV render;
+//   http://127.0.0.1:3003/__tv   – vycentrovaný box 1920×1080 (TV render;
 //                                  jiné rozlišení: /__tv?w=3840&h=2160)
-//   http://localhost:3003/       – stránka přes celé okno
+//   http://127.0.0.1:3003/       – stránka přes celé okno
 //
 // Ovládání: šipky + Enter | Esc = Zpět | PgUp/PgDn = Channel ▲/▼
 //           F1 = Play/Pause | F2 = Stop | F3 = Rewind | F4 = FastForward
@@ -18,9 +18,14 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const PORT = parseInt(process.env.PORT, 10) || 3003;
+const WATCH = process.argv.includes('--watch');
+const OFFLINE = process.argv.includes('--offline');
+const PORT = process.env.PORT ? Number(process.env.PORT) : (OFFLINE ? 3004 : 3003);
+const clients = new Set();
+const tmdb = WATCH && !OFFLINE ? require('./scripts/dev-tmdb')() : null;
+let inject;
 const TARGET = 'prehrajto.cz';
-const MOD = fs.readFileSync(path.join(__dirname, 'dist', 'userScript.js'), 'utf8');
+
 
 // Mapování PC kláves na Tizen keyCodes, které očekává userScript.
 const KEY_SHIM = '(function () {\n' +
@@ -39,15 +44,24 @@ const KEY_SHIM = '(function () {\n' +
 // userScript má guard proti spuštění v iframech (reklamy); v náhledu
 // /__tv ale stránka běží v našem iframu #tv, takže guard pro něj povolíme.
 const GUARD = 'if (window !== window.top) return;';
-const MOD_DEV = MOD.indexOf(GUARD) !== -1
-  ? MOD.replace(GUARD, 'if (window !== window.top && !window.__ptAllowFrame) return;')
-  : MOD;
-if (MOD_DEV === MOD) console.warn('Pozor: iframe guard v buildu nenalezen, /__tv nemusí fungovat.');
-
-const ALLOW_FRAME = 'try { if (window.frameElement && window.frameElement.id === "tv") window.__ptAllowFrame = true; } catch (e) {}';
-
-const INJECT = '<script>' + ALLOW_FRAME + '\n' + KEY_SHIM + '\n' +
-  MOD_DEV.replace(/<\/script/gi, '<\\/script') + '</script>';
+function loadInjection() {
+  const mod = fs.readFileSync(path.join(__dirname, 'dist', 'userScript.js'), 'utf8');
+  if (!mod.includes(GUARD)) throw Error('V buildu chybí ochrana proti spuštění v iframe.');
+  let dev = mod.replace(GUARD, 'if (window !== window.top && !window.__ptAllowFrame) return;');
+  if (OFFLINE || tmdb) {
+    const keyRead = 'return localStorage.getItem(TMDB_LS_KEY);';
+    if (!dev.includes(keyRead)) throw Error('V buildu chybí načtení TMDB klíče.');
+    dev = dev.replace(keyRead, "return 'development';").replaceAll('https://api.themoviedb.org/', '/__tmdb/');
+  }
+  if (OFFLINE) dev = dev.replaceAll('https://image.tmdb.org/', '/__image/');
+  const reload = WATCH ? `new EventSource('/__changes').onmessage = function () {
+    if (document.body && document.body.classList.contains('pt-reco')) sessionStorage.removeItem('pt-launched');
+    location.reload();
+  };` : '';
+  const frame = 'try { if (window.frameElement && window.frameElement.id === "tv") window.__ptAllowFrame = true; } catch (e) {}';
+  return '<script>' + frame + '\n' + KEY_SHIM + '\n' + reload + '\n' +
+    dev.replace(/<\/script/gi, '<\\/script') + '</script>';
+}
 
 const DROP_RES_HEADERS = [
   'content-security-policy', 'content-security-policy-report-only',
@@ -79,6 +93,26 @@ const server = http.createServer(function (req, res) {
     res.end(tvPage(url.searchParams));
     return;
   }
+
+  if (WATCH && url.pathname === '/__changes') {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    res.write(': connected\n\n');
+    clients.add(res);
+    res.on('close', () => clients.delete(res));
+    return;
+  }
+  if (tmdb && url.pathname.startsWith('/__tmdb/')) {
+    if (req.method !== 'GET' || req.headers['sec-fetch-site'] !== 'same-origin') {
+      res.writeHead(403).end();
+      return;
+    }
+    tmdb(url.pathname.slice(7), url.searchParams).then(({ status, body }) => {
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(body);
+    });
+    return;
+  }
+  if (OFFLINE) return require('./scripts/offline')(url, res, inject);
 
   var headers = Object.assign({}, req.headers);
   delete headers.host;
@@ -128,7 +162,7 @@ const server = http.createServer(function (req, res) {
           .split('https://www.' + TARGET).join('')
           .split('https://' + TARGET).join('');
         var head = body.match(/<head[^>]*>/i);
-        body = head ? body.replace(head[0], head[0] + INJECT) : INJECT + body;
+        body = head ? body.replace(head[0], () => head[0] + inject) : inject + body;
         out['content-length'] = Buffer.byteLength(body);
         res.writeHead(pres.statusCode, out);
         res.end(body);
@@ -142,9 +176,30 @@ const server = http.createServer(function (req, res) {
   req.pipe(preq);
 });
 
-server.listen(PORT, function () {
-  console.log('TizenPrehrajTo náhled běží:');
-  console.log('  http://localhost:' + PORT + '/__tv   (TV box 1920×1080, ?w=&h= pro jiné)');
-  console.log('  http://localhost:' + PORT + '/       (celé okno)');
-  console.log('Esc = Zpět | PgUp/PgDn = zvuk/titulky | F1 Play/Pause | F2 Stop | F3 Rew | F4 FF');
-});
+function serve() {
+  inject = loadInjection();
+  server.listen(PORT, '127.0.0.1', function () {
+    const port = server.address().port;
+    if (process.send) process.send({ port });
+    console.log(OFFLINE ? 'Lokální katalog' : 'TizenPrehrajTo');
+    console.log('  http://127.0.0.1:' + port + '/__tv   (TV box 1920×1080, ?w=&h= pro jiné)');
+    console.log('  http://127.0.0.1:' + port + '/       (celé okno)');
+    console.log('Esc = Zpět | PgUp/PgDn = zvuk/titulky | F1 Play/Pause | F2 Stop | F3 Rew | F4 FF');
+  });
+}
+
+if (!WATCH) serve();
+else {
+  const watcher = require('./build').watchMod();
+  watcher.on('event', async event => {
+    if (event.code === 'ERROR') console.error(event.error.message);
+    if (event.result) await event.result.close();
+    if (event.code !== 'BUNDLE_END') return;
+    if (!server.listening) serve();
+    else {
+      inject = loadInjection();
+      for (const client of clients) client.write('data: reload\n\n');
+      console.log('Náhled obnoven.');
+    }
+  });
+}

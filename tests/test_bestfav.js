@@ -1,8 +1,6 @@
 // Nejlepší verze v hledání z posteru: srdíčko v kopii (zrcadlo srdíčka
 // originálu, klik se přeposílá) a přednost verze z oblíbených.
-// Spouštět z kořene repa: node tests/test_bestfav.js
-const { chromium } = require('playwright');
-const { loadMod, ok, CHROME } = require('./helper');
+const { loadMod, ok, test, context, pauseTimers } = require('./helper');
 const MOD = loadMod();
 
 // výsledek hledání se strukturou webu (jako v test_badges.js)
@@ -58,12 +56,12 @@ const searchPage = (items, favs) => `<!doctype html><html><head><title>hledej</t
 <main><div id="snippet-videoListing-videoListingWrapper"><div class="video-listing">${items.join('')}</div></div></main>
 ${webScript(favs)}</body></html>`;
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+test('bestfav', async ({ browser }) => {
+  const ctx = await context(browser);
   await ctx.addInitScript(() => { window.__PT_SCRAPE__ = { perMin: 1000, concurrency: 2, pause: 1500 }; });
   await ctx.addInitScript(MOD);
   const page = await ctx.newPage();
+  await pauseTimers(page);
   let webFavs = []; // co web vykreslí jako oblíbené
   await page.route('https://prehrajto.cz/hledej/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: searchPage([
     result('/a', 'Testfilm 2019 CZ tit 1080p', '01:30:00', 'like', '30'),
@@ -85,7 +83,7 @@ ${webScript(favs)}</body></html>`;
       localStorage.removeItem('tizenprehrajto.favTitles');
     }, favHrefs);
     await page.goto('https://prehrajto.cz/hledej/Testfilm');
-    await page.waitForTimeout(1500);
+    await page.clock.runFor(1500);
   };
   const bestInfo = () => page.evaluate(() => {
     const w = document.querySelector('.video-listing > .video-wrapper');
@@ -112,11 +110,11 @@ ${webScript(favs)}</body></html>`;
   });
   ok('fokus na nejlepší verzi', /video--link/.test(focus1 || ''), focus1);
   await page.keyboard.press('ArrowDown');
-  await page.waitForTimeout(200);
+  await page.clock.runFor(200);
   const onHeart = await page.evaluate(() => !!(document.activeElement && document.activeElement.closest('.pt-fav-mirror')));
   ok('šipkou dolů na srdíčko kopie', onHeart);
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(700);
+  await page.clock.runFor(700);
   let st = await page.evaluate(() => ({
     clicks: window.__favClicks.slice(), url: location.pathname,
     orig: !!document.querySelector('.video-wrapper:not(.pt-best) a[href="/d"] .fav-btn.is-active'),
@@ -125,7 +123,7 @@ ${webScript(favs)}</body></html>`;
   }));
   ok('OK na srdíčku kopie lajkne originál, video se neotevře', st.clicks.join() === '/d' && st.url === '/hledej/Testfilm' && st.orig, JSON.stringify(st));
   ok('srdíčko kopie převezme nový stav, fokus zůstane na něm', st.mirror && st.focus, JSON.stringify(st));
-  await page.waitForTimeout(2200); // bez dialogu = lajk proběhl rovnou (po 2 s)
+  await page.clock.runFor(2200); // bez dialogu = lajk proběhl rovnou (po 2 s)
   let hrefs = await page.evaluate(() => JSON.parse(localStorage.getItem('tizenprehrajto.favHrefs') || 'null'));
   let titles = await page.evaluate(() => JSON.parse(localStorage.getItem('tizenprehrajto.favTitles') || 'null'));
   ok('lajk se hned zapíše do oblíbených modu (odkaz i název)', hrefs && hrefs.indexOf('/d') !== -1 &&
@@ -154,9 +152,9 @@ ${webScript(favs)}</body></html>`;
   b = await bestInfo();
   ok('srdíčko kopie ukazuje oblíbené', b.href === '/b' && b.active, JSON.stringify(b));
   await page.keyboard.press('ArrowDown');
-  await page.waitForTimeout(200);
+  await page.clock.runFor(200);
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(1200);
+  await page.clock.runFor(1200);
   st = await page.evaluate(() => ({
     clicks: window.__favClicks.slice(),
     orig: !!document.querySelector('.video-wrapper:not(.pt-best) a[href="/b"] .fav-btn.is-active'),
@@ -171,10 +169,8 @@ ${webScript(favs)}</body></html>`;
   webFavs = [];
   await openSearch(null);
   await page.click('.pt-best .pt-fav-mirror .fav-btn');
-  await page.waitForTimeout(700);
+  await page.clock.runFor(700);
   st = await page.evaluate(() => ({ clicks: window.__favClicks.slice(), url: location.pathname,
     mirror: !!document.querySelector('.pt-best .pt-fav-mirror .fav-btn.is-active') }));
   ok('klik myší na srdíčko kopie: lajk originálu, bez otevření videa', st.clicks.join() === '/d' && st.url === '/hledej/Testfilm' && st.mirror, JSON.stringify(st));
-
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

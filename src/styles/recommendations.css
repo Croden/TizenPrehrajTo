@@ -1,0 +1,154 @@
+/* ------------------------------------------------------------------ */
+/* Doporučení (TMDB)                                                   */
+/* ------------------------------------------------------------------ */
+#pt-reco {
+  display: none;
+}
+
+body.pt-reco #pt-reco {
+  display: block;
+  padding: 8px 0 0 40px;
+}
+
+/* backdrop fokusovaného filmu musí prosvítat skrz obal stránky
+   i hlavičku (vyhledávání + navigaci) až k hornímu okraji */
+body.pt-reco .content,
+body.pt-reco .header {
+  background: transparent !important;
+}
+
+#pt-reco-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: -1;
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none;
+}
+
+body.pt-reco #pt-reco-backdrop.pt-visible {
+  opacity: 0.3;
+}
+
+/* fade na pravém okraji – jeden fixní element přes celou výšku okna
+   nad vším (řady, mezery, backdrop), postery „mizí" do pozadí; dřív byl
+   po řadách a v mezerách mezi nimi zůstávaly „díry" */
+#pt-reco-fade {
+  display: none;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 160px;
+  z-index: 100;
+  background: linear-gradient(to right, rgba(26, 26, 26, 0), #1a1a1a);
+  pointer-events: none;
+}
+
+body.pt-reco #pt-reco-fade {
+  display: block;
+}
+
+/* jednotlivé obrázky se prolínají jako vrstvy uvnitř kontejneru */
+.pt-reco-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-size: cover;
+  background-position: center;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.pt-reco-layer--on {
+  opacity: 1;
+}
+
+body.pt-reco .pt-fav-grid,
+body.pt-reco .pagination,
+body.pt-reco .pt-filter-group {
+  display: none !important;
+}
+
+#pt-reco-gate {
+  margin: 130px auto 0;
+  text-align: center;
+}
+
+#pt-reco-gate p {
+  color: #fff;
+  font-size: 20px;
+  margin: 0 0 16px;
+}
+
+#pt-reco-gate input {
+  display: block;
+  width: 420px;
+  max-width: 90%;
+  margin: 0 auto 16px;
+  padding: 10px 16px;
+  font-size: 18px;
+  color: #fff;
+  background: #333;
+  border: 2px solid #777;
+  border-radius: 8px;
+}
+
+#pt-reco-gate button {
+  padding: 8px 26px;
+  font-size: 18px;
+  color: #fff;
+  background: #333;
+  border: 2px solid #777;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pt-reco-err {
+  color: #ff6b6b;
+  min-height: 22px;
+  margin: 12px 0 0;
+}
+
+.pt-reco-group--hidden {
+  display: none;
+}
+
+/* zvýrazněná řada – červený box přes celou sekci; vpravo navazuje
+   na fade gradient, proto je zakulacený jen vlevo */
+.pt-reco-row--boxed {
+  background: rgba(190, 30, 30, 0.5);
+  border-radius: 8px 0 0 8px;
+  padding: 4px 12px 10px;
+  margin-left: -12px;
+}
+
+/* žlutý blok (2. skupina) – stejná opacita jako červený, text tmavý;
+   fokusovaná karta má tmavé pozadí, tam zůstává červený nadpis a šedý rok */
+.pt-reco-row--yellow {
+  background: rgba(255, 180, 0, 0.5);
+}
+
+.pt-reco-row--yellow .pt-reco-row-title,
+.pt-reco-row--yellow .pt-reco-title {
+  color: #1a1a1a;
+}
+
+.pt-reco-row--yellow .pt-reco-year {
+  color: #3a3a3a;
+}
+
+.pt-reco-row--yellow a.pt-reco-card:focus .pt-reco-year,
+.pt-reco-row--yellow a.pt-reco-card:hover .pt-reco-year {
+  color: #9a9a9a;
+}
+
+/* šedý blok (přes restyle sezónní řady) – jako #pt-history */
+.pt-reco-row--gray {
+  background: rgba(34, 34, 34, 0.72);
+}

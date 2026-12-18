@@ -1,9 +1,7 @@
 // Dlaždice s informacemi o filmu (TMDB) na stránce hledání + backdrop.
-// Spouštět z kořene repa: node tests/test_movie.js
 // (SHOT=<adresář> uloží screenshoty pro vizuální kontrolu)
-const { chromium } = require('playwright');
 const path = require('path');
-const { loadMod, ok, CHROME } = require('./helper');
+const { loadMod, ok, test, context, ready } = require('./helper');
 const MOD = loadMod();
 const SHOT = process.env.SHOT;
 
@@ -42,9 +40,8 @@ const searchHtml = (q) => `<!doctype html><html><head><title>hledej</title></hea
 </div></section></main>
 </div></div></div></body></html>`;
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+test('movie', async ({ browser }) => {
+  const ctx = await context(browser);
   await ctx.addInitScript(() => { window.__PT_SCRAPE__ = { perMin: 1000, concurrency: 2, pause: 1500 }; });
   await ctx.addInitScript(MOD);
   const page = await ctx.newPage();
@@ -58,12 +55,12 @@ const searchHtml = (q) => `<!doctype html><html><head><title>hledej</title></hea
 
   // bez klíče: žádná dlaždice, hledání funguje dál
   await page.goto('https://prehrajto.cz/hledej/Shrek%202');
-  await page.waitForTimeout(1500);
+  await ready(page);
   ok('bez TMDB klíče žádná dlaždice', await page.locator('#pt-movie').count() === 0);
 
   // odemknout doporučení (klíč do localStorage)
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(500);
+  await ready(page);
   await page.click('.pt-switch-row .pt-reco-switch');
   await page.waitForSelector('#pt-reco-pass', { timeout: 15000 });
   await page.fill('#pt-reco-pass', 'test');
@@ -73,7 +70,9 @@ const searchHtml = (q) => `<!doctype html><html><head><title>hledej</title></hea
   // 1. ruční hledání s rokem a „šumem" → dlaždice filmu
   await page.goto('https://prehrajto.cz/hledej/' + encodeURIComponent('Shrek 2 (2004) CZ dabing 1080p'));
   await page.waitForSelector('#pt-movie', { timeout: 10000 });
-  await page.waitForTimeout(1200);
+  await ready(page);
+  await page.waitForSelector('.pt-reco-layer--on');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('pt-reco-backdrop')).opacity === '0.3');
   const info = await page.evaluate(() => {
     const box = document.getElementById('pt-movie');
     const r = box.getBoundingClientRect();
@@ -121,7 +120,7 @@ const searchHtml = (q) => `<!doctype html><html><head><title>hledej</title></hea
 
   // 2. obecný dotaz → nic
   await page.goto('https://prehrajto.cz/hledej/pohadky%20cz%20dabing');
-  await page.waitForTimeout(2500);
+  await ready(page);
   ok('obecný dotaz bez dlaždice i backdropu', await page.evaluate(() =>
     !document.getElementById('pt-movie') && !document.body.classList.contains('pt-movie-bg')));
 
@@ -129,7 +128,7 @@ const searchHtml = (q) => `<!doctype html><html><head><title>hledej</title></hea
   await page.goto('https://prehrajto.cz/oblibena-videa/');
   await page.click('.pt-switch-row .pt-reco-switch').catch(() => {});
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(800);
+  await ready(page);
   const cardTitle = await page.evaluate(() => {
     const c = document.querySelector('.pt-reco-card');
     c.focus();
@@ -140,7 +139,7 @@ const searchHtml = (q) => `<!doctype html><html><head><title>hledej</title></hea
   const fromCard = await page.evaluate(() => document.querySelector('#pt-movie .pt-movie-title').textContent);
   ok('z posteru: dlaždice stejného filmu', fromCard === cardTitle, cardTitle + ' / ' + fromCard);
   if (SHOT) {
-    await page.waitForTimeout(1000);
+    await ready(page);
     await page.screenshot({ path: path.join(SHOT, 'movie-card.png') });
   }
 
@@ -170,7 +169,7 @@ const searchHtml = (q) => `<!doctype html><html><head><title>hledej</title></hea
   await page.route('https://prehrajto.cz/profil/prave-sledovana-videa', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: listHtml }));
   await page.evaluate(() => sessionStorage.setItem('pt-watched-path', '/profil/prave-sledovana-videa'));
   await page.goto('https://prehrajto.cz/profil/prave-sledovana-videa');
-  await page.waitForTimeout(800);
+  await ready(page);
   const bgState = () => page.evaluate(() => {
     const bg = document.getElementById('pt-reco-backdrop');
     const on = bg && bg.querySelector('.pt-reco-layer--on');
@@ -178,7 +177,13 @@ const searchHtml = (q) => `<!doctype html><html><head><title>hledej</title></hea
   });
   const focusW = async (i) => {
     await page.evaluate((k) => document.querySelectorAll('a.video--link')[k].focus(), i);
-    await page.waitForTimeout(3000);
+    await page.waitForFunction(({unknown, previous}) => {
+      const bg = document.getElementById('pt-reco-backdrop');
+      if (!bg) return false;
+      const layer = bg.querySelector('.pt-reco-layer--on');
+      return unknown ? !bg.className && getComputedStyle(bg).opacity === '0' :
+        layer && !previous.includes(layer.style.backgroundImage) && getComputedStyle(bg).opacity === '0.3';
+    }, { unknown: i === 1, previous: i === 5 && urls.length === 5 ? [] : urls });
     return bgState();
   };
   const urls = [];
@@ -216,10 +221,9 @@ const searchHtml = (q) => `<!doctype html><html><head><title>hledej</title></hea
   await page.unroute('https://prehrajto.cz/oblibena-videa/');
   await page.route('https://prehrajto.cz/oblibena-videa/', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: listHtml }));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(800);
+  await ready(page);
   const fav = await focusW(5);
   ok('oblíbená: fokus na videu → backdrop filmu', fav.cls === 'pt-visible' && fav.url === urls[4] && fav.op === '0.3', JSON.stringify(fav));
 
   ok('bez chyb JS', errors.length === 0, errors.join(' | '));
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

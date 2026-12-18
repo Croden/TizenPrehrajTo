@@ -2,12 +2,10 @@
 // v okně, pauza a opakování po 429, výsledky natrvalo v cache (na pozadí
 // se uložené neobnovují), přednost fokusované karty.
 // Okno/pauza jsou pro test zkrácené (window.__PT_SCRAPE__).
-// Spouštět z kořene repa: node tests/test_scrape.js
-const { chromium } = require('playwright');
-const { loadMod, ok, CHROME } = require('./helper');
+const { loadMod, ok, test, context, expect, ready, rowsReady } = require('./helper');
 const MOD = loadMod();
 const YEAR = String(new Date().getFullYear());
-const CFG = { perMin: 3, window: 3000, pause: 1500, concurrency: 1 };
+const CFG = { perMin: 3, window: 1200, pause: 450, concurrency: 1 };
 
 const favHtml = `<!doctype html><html><head><title>x</title></head><body>
 <div class="header"><input class="video-search-phrase" type="search"></div>
@@ -19,9 +17,8 @@ const searchPage = (q) => `<!doctype html><html><body><div class="video-listing"
 <div class="video-wrapper"><a class="video video--small video--link" href="/b"><div class="video__tag video__tag--time">01:40:00</div>
 <h3 class="video__title">${q} CZ dabing 1080p</h3></a></div></div></body></html>`;
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: CHROME });
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+test('scrape', async ({ browser }) => {
+  const ctx = await context(browser);
   await ctx.addInitScript((cfg) => { window.__PT_SCRAPE__ = cfg; }, CFG);
   if (process.env.DEBUG) await ctx.addInitScript(() => localStorage.setItem('tizenprehrajto.debug', '1'));
   await ctx.addInitScript(MOD);
@@ -51,8 +48,7 @@ const searchPage = (q) => `<!doctype html><html><body><div class="video-listing"
   await page.fill('#pt-reco-pass', 'test');
   await page.click('#pt-reco-gate button');
   await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  const t0 = Date.now();
-  await page.waitForTimeout(11000);
+  await page.waitForTimeout(5000);
 
   // 1. limit: v žádném okně CFG.window víc než CFG.perMin ÚSPĚŠNÝCH dotazů
   //    (web 429 do limitu nepočítá – mod je z okna taky vyřadí)
@@ -84,21 +80,19 @@ const searchPage = (q) => `<!doctype html><html><body><div class="video-listing"
   // 4. natrvalo v cache: 3 dny staré letošní výsledky se ukážou hned,
   //    a na pozadí se už neobnovují
   // stálá řada „Nově ke zhlédnutí" – po znovuotevření stejné filmy
-  await page.evaluate(() => {
-    const m = {};
-    document.querySelectorAll('.pt-reco-row--boxed .pt-reco-card').forEach((c) => {
-      m[c.__ptMovie.year + '|' + c.__ptMovie.title] = { n: 0, d: 0, t: Date.now() - 3 * 864e5 };
-    });
-    localStorage.setItem('tizenprehrajto.avail5', JSON.stringify(m));
-    localStorage.setItem('tizenprehrajto.favTitlesAt', String(Date.now())); // oblíbená čerstvá
-  });
-  const cachedKeys = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('tizenprehrajto.avail5'))));
-  reqs.length = 0;
+  const cachedKeys = await page.locator('.pt-reco-row--boxed .pt-reco-card')
+    .evaluateAll(cards => cards.map(c => c.__ptMovie.year + '|' + c.__ptMovie.title));
   await page.goto('https://prehrajto.cz/oblibena-videa/');
-  await page.waitForTimeout(400);
+  await ready(page);
+  reqs.length = 0;
+  await page.evaluate(keys => {
+    const m = {};
+    for (const key of keys) m[key] = { n: 0, d: 0, t: Date.now() - 3 * 864e5 };
+    localStorage.setItem('tizenprehrajto.avail5', JSON.stringify(m));
+    localStorage.setItem('tizenprehrajto.favTitlesAt', String(Date.now()));
+  }, cachedKeys);
   await page.click('.pt-switch-row .pt-reco-switch');
-  await page.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await page.waitForTimeout(300);
+  await rowsReady(page);
   const shown = await page.evaluate((keys) => {
     // fokusovaná karta se po 300 ms legitimně obnoví – vynechat
     const cs = Array.from(document.querySelectorAll('.pt-reco-card')).filter((c) => c !== document.activeElement &&
@@ -133,7 +127,7 @@ const searchPage = (q) => `<!doctype html><html><body><div class="video-listing"
 
   // 6. výchozí limit podle přihlášení (bez testovacího přepisu):
   //    oblíbená = přihlášený → 20/min (pozadí 16), jinak 5/min
-  const ctx3 = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  const ctx3 = await context(browser);
   await ctx3.addInitScript(MOD);
   await ctx3.addInitScript(() => localStorage.setItem('tizenprehrajto.trending', JSON.stringify({ ids: [], t: Date.now() })));
   const p3 = await ctx3.newPage();
@@ -149,9 +143,7 @@ const searchPage = (q) => `<!doctype html><html><body><div class="video-listing"
   await p3.fill('#pt-reco-pass', 'test');
   await p3.click('#pt-reco-gate button');
   await p3.waitForSelector('.pt-reco-card', { timeout: 15000 });
-  await p3.waitForTimeout(5000);
+  await expect.poll(() => n3).toBeGreaterThan(5);
   ok('přihlášený (oblíbená): víc než 5 dotazů za minutu, max. 20', n3 > 5 && n3 <= 20, 'dotazů=' + n3);
   await ctx3.close();
-
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

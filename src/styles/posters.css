@@ -1,0 +1,275 @@
+a.pt-reco-card {
+  position: relative;
+  flex: none;
+  width: 220px;
+  margin-right: 12px;
+  color: #fff;
+  text-decoration: none;
+  border-radius: 8px;
+}
+
+/* hodnocení v rohu posteru – jen u vybrané karty */
+.pt-reco-rating {
+  display: none;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #ffb400;
+  font-size: 14px;
+  border-radius: 6px;
+}
+
+a.pt-reco-card:focus .pt-reco-rating,
+a.pt-reco-card:hover .pt-reco-rating {
+  display: block;
+}
+
+a.pt-reco-card img {
+  display: block;
+  width: 220px;
+  height: 330px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #333;
+}
+
+.pt-reco-title {
+  display: block;
+  padding: 0 2px; /* text nenalepený na kraje karty (fokus pozadí) */
+  margin-top: 6px;
+  font-size: 16px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pt-reco-year {
+  display: block;
+  padding: 0 2px;
+  margin-top: 2px;
+  font-size: 14px;
+  color: #9a9a9a;
+  text-align: center;
+}
+
+a.pt-reco-card:focus,
+#pt-reco-gate input:focus,
+#pt-reco-gate button:focus {
+  outline: 4px solid #ffb400 !important;
+  outline-offset: 2px;
+}
+
+/* plné pozadí pod vybranou kartou, ať je text čitelný i přes backdrop */
+a.pt-reco-card:focus {
+  background: #1a1a1a;
+}
+
+/* na PC dělá červený nadpis :hover webu, na TV je jen :focus */
+a.pt-reco-card:focus .pt-reco-title,
+a.pt-reco-card:hover .pt-reco-title {
+  color: #be1e1e;
+}
+
+/* nadpis výsledků hledání – stejné proporce i barva jako nadpis řady
+   v doporučeních (.pt-reco-row-title) */
+body.pt-search main h1.title {
+  font-size: 22px !important;
+  line-height: 1.2 !important;
+  margin: 12px 0 8px 16px !important;
+}
+
+/* menší mezera pod vyhledáváním (jako přepínače + nadpis řady) */
+body.pt-search main section.section {
+  padding-top: 16px !important;
+}
+
+/* tlačítko Filtry svisle na střed nadpisu (12px + půl řádku nadpisu
+   − půl tlačítka) */
+body.pt-search .video-listing__filters-bar {
+  margin-top: 8px !important;
+}
+
+body.pt-search main h1.title span {
+  color: #fff !important;
+}
+
+/* ===== Doporučení – řada s postery na šířku (backdropy), karta zabere
+   místo dvou běžných (2 × 220 px + mezera) ===== */
+a.pt-reco-card--wide {
+  width: 452px;
+}
+
+a.pt-reco-card--wide img {
+  width: 452px;
+  height: 254px;
+}
+
+/* obal posteru – kotva pro badge; ořez rohu pro šikmou pásku */
+.pt-reco-poster {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+/* badge na posteru – společný základ (slot určuje místo a tvar) */
+.pt-reco-badge {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  background: #be1e1e;
+  color: #fff;
+  font-weight: bold;
+  line-height: 1.2;
+  /* černý stín, ať badge vynikne i na světlém/červeném posteru */
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* štítky vlevo dole – kontejner (~10 % od spodu), víc štítků nad sebou */
+.pt-reco-pills {
+  position: absolute;
+  left: 0;
+  bottom: 10%;
+  z-index: 1;
+  max-width: 92%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* puntík stavu dostupnosti v levém spodním rohu: šedý = ještě nezjištěno,
+   žlutý = právě se hledá; po načtení zmizí */
+.pt-reco-dot {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 0, 0, 0.7);
+  box-sizing: border-box;
+}
+
+.pt-reco-dot--missing {
+  background: #888;
+}
+
+.pt-reco-dot--loading {
+  background: #ffb400;
+}
+
+/* štítek („pill") – u levého kraje, vpravo zakulacený, šířka podle textu */
+.pt-reco-badge--pill {
+  position: relative;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 6px 14px;
+  font-size: 16px;
+  border-radius: 0 999px 999px 0;
+}
+
+.pt-reco-badge--pill:first-child {
+  margin-top: 0;
+}
+
+/* barvy badge: červená je výchozí, žlutá pro doporučení, tmavá (barva
+   pozadí) pro nenápadné informace jako „Bez dabingu" */
+.pt-reco-badge--yellow {
+  background: #ffb400;
+  color: #000;
+}
+
+.pt-reco-badge--dark {
+  background: #1a1a1a;
+  color: #bbb;
+}
+
+/* slot 'ribbon' – šikmá páska přes levý horní roh (stoupá zleva
+   doprava); konce ořízne poster (overflow hidden) */
+.pt-reco-badge--ribbon {
+  top: 30px;
+  left: -46px;
+  width: 180px;
+  padding: 5px 0;
+  font-size: 14px;
+  text-align: center;
+  letter-spacing: 0.5px;
+  text-overflow: clip;
+  transform: rotate(-45deg);
+}
+
+/* skeleton karty, než dorazí data z TMDB – stejné rozměry jako karta
+   (poster 220×330 + nadpis + rok), šedá jako podklad posteru */
+.pt-reco-skel {
+  flex: none;
+  width: 220px;
+  margin-right: 12px;
+}
+
+.pt-reco-skel-img {
+  display: block;
+  width: 220px;
+  height: 330px;
+  border-radius: 8px;
+  background: #333;
+}
+
+.pt-reco-skel--wide,
+.pt-reco-skel--wide .pt-reco-skel-img {
+  width: 452px;
+}
+
+.pt-reco-skel--wide .pt-reco-skel-img {
+  height: 254px;
+}
+
+/* pruhy místo nadpisu a roku – výška odpovídá jejich řádkům */
+.pt-reco-skel-line {
+  display: block;
+  width: 70%;
+  height: 14px;
+  margin: 9px auto 0;
+  border-radius: 4px;
+  background: #333;
+}
+
+.pt-reco-skel-line--short {
+  width: 30%;
+  height: 12px;
+  margin-top: 5px;
+}
+
+/* původní stránka (Oblíbená/Právě sledované) v režimu doporučení je
+   klikatelný návrat – vypadá a reaguje jako ostatní přepínače */
+body.pt-favorites .pt-reco-return {
+  cursor: pointer;
+}
+
+/* srdíčko „v oblíbených" – vlevo dole na posteru, jen při fokusu/hoveru
+   (třídu pt-reco-card--fav dává skript podle seznamu oblíbených) */
+.pt-reco-fav {
+  display: none;
+  position: absolute;
+  left: 6px;
+  bottom: 2px;
+  z-index: 2;
+  line-height: 0;
+}
+
+.pt-reco-fav svg {
+  fill: #be1e1e;
+  -webkit-filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));
+}
+
+a.pt-reco-card--fav:focus .pt-reco-fav,
+a.pt-reco-card--fav:hover .pt-reco-fav {
+  display: block;
+}
