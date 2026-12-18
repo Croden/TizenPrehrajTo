@@ -1,3 +1,4 @@
+import { adultMode } from '../../core/profile';
 import type { Position } from '../../domain/types';
 import { recoState } from './state';
 
@@ -22,6 +23,7 @@ export function saveRecoPos(card: import('./state').Card) {
       g: Array.prototype.indexOf.call(rows.children, groupEl),
       r: Array.prototype.indexOf.call(groupEl.children, rowEl),
       c: typeof card.__ptIdx === 'number' ? card.__ptIdx : Array.prototype.indexOf.call(strip.children, card),
+      adult: adultMode,
       bases: bases,
       t: Date.now(),
     }));
@@ -37,6 +39,8 @@ export function readRecoPos(): Position | null {
     const pos = JSON.parse(localStorage.getItem(RECO_POS_KEY) || 'null');
     if (!pos || !validIndex(pos.g) || !validIndex(pos.r) || !validIndex(pos.c) ||
         pos.c >= 10000 || !validIndex(pos.t) || Date.now() - pos.t > RECO_POS_TTL) return null;
+    // Po změně režimu ve výsledcích se vrátíme do nové nabídky od začátku.
+    if (!!pos.adult !== adultMode) return { g: 0, r: 0, c: 0, bases: [], t: pos.t };
     return pos;
   } catch (e) { return null; }
 }

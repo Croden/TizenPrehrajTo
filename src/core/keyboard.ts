@@ -18,6 +18,28 @@ export function onKeyDown(e: KeyboardEvent) {
   const dialog = openDialog();
 
   const code = keyOf(e);
+  // Přepínač není v seznamu pro svislou navigaci. Z textu se na něj
+  // přechází až za posledním znakem, výběr a pohyb kurzoru patří poli.
+  if (!dialog && code === KEY.RIGHT && active instanceof HTMLInputElement &&
+      active.classList.contains('video-search-phrase') && !e.shiftKey && active.selectionStart === active.value.length) {
+    const button = document.getElementById('pt-profile-switch');
+    if (button) {
+      e.preventDefault();
+      e.stopPropagation();
+      focusEl(button);
+      return;
+    }
+  }
+  if (!dialog && active && active.id === 'pt-profile-switch' &&
+      (code === KEY.ENTER || code === KEY.BACK || code === KEY.LEFT || code === KEY.RIGHT || code === KEY.UP || code === KEY.DOWN)) {
+    e.preventDefault();
+    e.stopPropagation();
+    const input = document.querySelector('input.video-search-phrase');
+    if (code === KEY.ENTER && !e.repeat) active.click();
+    if (code === KEY.LEFT || code === KEY.BACK) focusEl(input);
+    if (code === KEY.DOWN) moveFocusRow(1, input);
+    return;
+  }
   switch (code) {
     case KEY.BACK:
       e.preventDefault();

@@ -2,6 +2,7 @@
 
 ## Nevydáno
 
+- Přepínač vedle vyhledávání si pamatuje dětský nebo dospělý režim. Dospělí mají více filmových žánrů a při hledání přednostně verze s titulky.
 - Ve vánoční řadě jezdí na saních míček z Ballness a vytáhne je zpátky do kopce. U dárků stojí sněhulák s plzeňským kulichem a mezi stromky se prochází mrkající tučňák.
 - Mod je rozdělený do modulů TypeScriptu a samostatných stylů. Pro TV se stále sestavuje jediný ES5 skript.
 - Při procházení doporučení se znovu používají karty a obrázky se načítají podle viditelnosti. Návrat z hledání načte nejprve uloženou skupinu.

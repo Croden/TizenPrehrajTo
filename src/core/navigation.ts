@@ -106,10 +106,10 @@ export function moveFocus(dir: number) {
 
 // Skok o řádek nahoru/dolů: nejbližší řádek v daném směru, v něm
 // prvek nejblíž aktuálnímu sloupci.
-export function moveFocusRow(dir: number) {
+export function moveFocusRow(dir: number, origin?: Element | null) {
   const list = focusables();
   if (!list.length) return;
-  let cur = document.activeElement || document.body;
+  let cur = origin || document.activeElement || document.body;
   const owner = ownerVideoLink(cur);
   const index = indexOfFocus(list, owner || cur);
   if (owner) {
@@ -154,5 +154,12 @@ export function moveFocusRow(dir: number) {
     if (c.dy > minDy + ROW_TOLERANCE) continue;
     if (!best || c.dx < best.dx) best = c;
   }
-  if (best) focusEl(best.el);
+  if (best) {
+    focusEl(best.el);
+    // I z předvyplněného hledání stačí k přechodu na přepínač jedno stisknutí.
+    const input = best.el;
+    if (input instanceof HTMLInputElement && input.classList.contains('video-search-phrase') && input.selectionStart !== null) {
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }
 }

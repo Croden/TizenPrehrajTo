@@ -68,3 +68,77 @@ body.pt-search .button--filters:focus {
   outline: 4px solid #ffb400 !important;
   outline-offset: 3px;
 }
+
+/* Přepínač režimu vedle vyhledávání. V jednoduché hlavičce je přímo za polem. */
+.header .pt-profile-bar {
+  position: relative;
+  box-sizing: border-box;
+  padding-right: 166px !important;
+  min-height: 50px;
+}
+
+body .header input.video-search-phrase.pt-profile-input {
+  width: calc(100% - 166px) !important;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+#pt-profile-switch {
+  display: inline-flex;
+  position: relative;
+  z-index: 101;
+  box-sizing: border-box;
+  vertical-align: middle;
+  align-items: center;
+  justify-content: space-around;
+  margin: 0 0 0 16px;
+  padding: 3px;
+  width: 150px;
+  height: 50px;
+  background: #2e2e2e;
+  border: 2px solid #838383;
+  border-radius: 25px;
+  cursor: pointer;
+}
+
+.pt-profile-bar > #pt-profile-switch {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  margin: -25px 0 0;
+}
+
+#pt-profile-switch:before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 70px;
+  height: 40px;
+  background: #ffba00;
+  border-radius: 20px;
+  transition: transform .16s ease;
+}
+
+#pt-profile-switch[aria-checked="true"]:before {
+  transform: translateX(100%);
+}
+
+#pt-profile-switch svg {
+  position: relative;
+  width: 35px;
+  height: 35px;
+  color: white;
+}
+
+#pt-profile-switch[aria-checked="false"] svg:first-child,
+#pt-profile-switch[aria-checked="true"] svg:last-child {
+  color: #101010;
+}
+
+#pt-profile-switch:hover,
+#pt-profile-switch:focus {
+  outline: none !important;
+  border-color: #fff;
+  box-shadow: 0 0 0 3px #fff;
+}

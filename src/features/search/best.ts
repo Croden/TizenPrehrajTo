@@ -1,14 +1,17 @@
+import { adultMode } from '../../core/profile';
+import { cleanMovieQuery, isSeriesEpisode, videoTitleQuery } from '../../domain/titleParser';
 import { favControlFor, focusEl } from '../../core/navigation';
 import { isFavoriteVersion, isMovieVersion, isUsableVersion, scoreVersion } from '../../domain/versionScoring';
 import { isFavoriteHref } from '../../services/favorites';
 import { parseSearchResults } from '../../services/prehrajto';
-import { readSearchContext } from './context';
+import { readSearchContext, searchPhrase } from './context';
 
 // vrací true, když už není co dělat (hotovo / nic vhodného)
 export function injectBestPick() {
   if (document.querySelector('.pt-best')) return true;
   const ctx = readSearchContext();
-  if (!ctx) return true;
+  const manual = !ctx && adultMode ? cleanMovieQuery(searchPhrase()) : null;
+  if (!ctx && !manual?.title) return true;
   const listing = document.querySelector('#snippet-videoListing-videoListingWrapper .video-listing') ||
     document.querySelector('.video-listing');
   if (!listing) return false;
@@ -16,10 +19,15 @@ export function injectBestPick() {
   let best = null;
   for (let i = 0; i < wrappers.length; i++) {
     const item = parseSearchResults(wrappers[i].outerHTML)[0];
-    if (!item) continue;
+    if (!item || isSeriesEpisode(item.title)) continue;
     const fav = isFavoriteHref(item.href);
-    if (fav ? !isFavoriteVersion(item, ctx) : !isMovieVersion(item, ctx) || !isUsableVersion(item)) continue;
-    const sc = scoreVersion(item) + (fav ? 10000 : 0);
+    if (!fav && !isUsableVersion(item)) continue;
+    if (manual) {
+      // U ručního dotazu neznáme TMDB id. Nevybírat pokračování nebo jiný rok.
+      const candidate = videoTitleQuery(item.title);
+      if (candidate.title !== manual.title || (manual.year && candidate.year !== manual.year)) continue;
+    } else if (fav ? !isFavoriteVersion(item, ctx) : !isMovieVersion(item, ctx)) continue;
+    const sc = scoreVersion(item, adultMode) + (fav ? 10000 : 0);
     if (!best || sc > best.sc) best = { el: wrappers[i], sc: sc, fav: fav };
   }
   if (!best) return true;

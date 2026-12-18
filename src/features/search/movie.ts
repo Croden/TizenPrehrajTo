@@ -1,7 +1,7 @@
 import { cleanMovieQuery, normTitle } from '../../domain/titleParser';
 import { getTmdbKey, movieDetail, searchTmdb } from '../../services/tmdb';
 import { showRecoBackdrop } from '../backdrop';
-import { readSearchContext } from './context';
+import { readSearchContext, searchPhrase } from './context';
 
 // ----- info o filmu na stránce hledání -----
 // Mezi vyhledáváním a výsledky dlaždice z TMDB: poster na výšku,
@@ -11,12 +11,6 @@ import { readSearchContext } from './context';
 // dabing", kvalita…) a bere se jen film se stejným názvem – obecné
 // dotazy („pohádky") tak dlaždici nemají. Nenalezeno = nic se neukáže.
 let movieInfoState = 0; // 0 = nezačato, 1 = běží, 2 = hotovo
-
-function searchPhrase() {
-  try {
-    return decodeURIComponent(location.pathname.replace(/^\/hledej\//, '')).replace(/\/$/, '');
-  } catch (e) { return ''; }
-}
 
 function findSearchMovieId() {
   const ctx = readSearchContext();

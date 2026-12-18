@@ -43,6 +43,7 @@ Nové verze si aplikace stahuje sama na pozadí a použije je při dalším spu�
 ## Ovládání
 
 - **Šipky** a **OK** – pohyb a výběr, **Zpět** – předchozí stránka (na oblíbených ukončí aplikaci)
+- **Doprava** na konci vyhledávacího pole přejde na přepínač dětského a dospělého režimu. **OK** změní režim, **doleva** se vrátíš do pole.
 - **Při přehrávání:** OK = pauza/přehrát, šipky doleva/doprava = převíjení, fungují i tlačítka Play/Pause, Stop a převíjení
 - **Channel ▲** – zvuková stopa, **Channel ▼** – titulky (na Android TV přepíná titulky i tlačítko **Menu** – pro ovladače bez Channel)
 

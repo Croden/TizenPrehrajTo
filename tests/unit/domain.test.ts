@@ -64,3 +64,29 @@ it.each([[11,14,false],[11,15,true],[12,31,true],[1,1,false]] as const)('sezóna
   expect(rows[0].title).toBe(on ? 'Vánoční' : 'Rodinné');
   expect(rows[2].boxed).toBe(on ? 'gray' : true);
 });
+
+it.each(['CZ tit', 'cztitulky', 'české titulky', 's českými titulky', 'CZ subs', 'titulky CZ', 'titulky'])(
+  'dospělí upřednostní %s i před dobře hodnoceným dabingem ve 4K', suffix => {
+    const sub = video('Kino 2019 ' + suffix);
+    const dub = video('Kino 2019 CZ dabing 4K', 5400, 50);
+    expect(scoreVersion(sub, true)).toBeGreaterThan(scoreVersion(dub, true));
+    expect(scoreVersion(sub)).toBeLessThan(scoreVersion(dub));
+  });
+
+it('při výběru titulků se vyhne CAM a anglickým titulkům', () => {
+  const dub = scoreVersion(video('Kino CZ dabing'), true);
+  expect(scoreVersion(video('Kino CAM CZ tit'), true)).toBeLessThan(dub);
+  expect(scoreVersion(video('Kino EN subs 4K'), true)).toBeLessThan(dub);
+});
+
+it.each([5, 12])('dospělí mají dvě skupiny bez rodinných řad v měsíci %i', month => {
+  const date = new Date(2026, month - 1, 21);
+  const rows = activeRecoRows(date, true);
+  expect(rows).toHaveLength(16);
+  expect(rows.filter(row => row.wide).map(row => row.title)).toEqual(['Populární', 'Vysoce hodnocené']);
+  expect(rows.some(row => /rodin|animovan|pohádky/i.test(row.title))).toBe(false);
+  expect(rows.find(row => row.title === 'Horory')?.params).toContain('&with_genres=27&');
+  expect(rows.find(row => row.title === 'Sci-Fi')?.params).toContain('&with_genres=878&');
+  expect(rows[0].theme === 'xmas').toBe(month === 12);
+  expect(activeRecoRows(date)[1].title).toBe('Animované');
+});

@@ -15,8 +15,7 @@ function langNorm(title: string) {
 
 // Český dabing podle názvu videa: zmínka o dabingu (ne jen slovenském),
 // nebo „CZ" bez titulků („Film 2008 CZ" = česky).
-function hasCzDub(title: string) {
-  const n = langNorm(title);
+function hasCzDub(n: string) {
   const dub = / (dab|dabing|dabingem|dabovane|dub|dubbing) /.test(n);
   const cz = / (cz|cs|cze|cesky|czech|cestina) /.test(n);
   const sk = / (sk|svk|slovensky|slovak) /.test(n);
@@ -100,16 +99,25 @@ export function evaluateVersions(items: Video[], m: Movie) {
   return res;
 }
 
-export function scoreVersion(item: Video) {
-  const n = normTitle(item.title);
-  let sc = 0;
-  if (hasCzDub(item.title)) sc += 100;
+// Samotné „titulky“ bez uvedeného jazyka jsou až za výslovným CZ.
+function subtitleBonus(n: string) {
+  if (/ (cz|cze|cs|ceske|ceskymi|czech) (tit|titl|titulky|titulkami|sub|subs|subtitles) /.test(n) ||
+      / (tit|titl|titulky|titulkami|sub|subs|subtitles) (cz|cze|cs|ceske|czech) /.test(n)) return 300;
+  if (/ (en|eng|english|sk|svk|slovenske|anglicke) (tit|titl|titulky|titulkami|sub|subs|subtitles) /.test(n)) return 0;
+  return / (tit|titl|titulky|titulkami) /.test(n) ? 200 : 0;
+}
+
+export function scoreVersion(item: Video, preferSubtitles = false) {
+  const n = langNorm(item.title);
+  // Rozlišení a hodnocení přidají nejvýš 75 bodů, nerozhodnou tedy o jazyku.
+  let sc = preferSubtitles ? subtitleBonus(n) : 0;
+  if (!sc && hasCzDub(n)) sc = 100;
   if (/ (2160p|4k|uhd) /.test(n)) sc += 25;
   else if (/ (1080p|1080|fhd|fullhd) /.test(n)) sc += 20;
   else if (/ (720p|hd) /.test(n)) sc += 10;
   sc += Math.min(Math.max(item.rating || 0, 0), 50);
   // nahrávka kamerou z kina / telesync – i s dabingem až na konec
-  if (/ (cam|camrip|hdcam|ts|hdts|telesync|tc|telecine) /.test(n)) sc -= 200;
+  if (/ (cam|camrip|hdcam|ts|hdts|telesync|tc|telecine) /.test(n)) sc -= preferSubtitles ? 400 : 200;
   return sc;
 }
 

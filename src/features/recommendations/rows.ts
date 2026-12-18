@@ -16,6 +16,11 @@ import type { RowConfig } from '../../domain/types';
 const RELEASED = '&with_release_type=4%7C5&release_date.lte=@today';
 const NO_HORROR = '&without_genres=27';
 const FAMILY_GENRES = '10751%7C16%7C14%7C878%7C12'; // rodinné|animované|fantasy|sci-fi|dobrodružné
+const NEW_RELEASES: RowConfig = { title: 'Nově ke zhlédnutí', path: '/discover/movie', params: '&with_release_type=4%7C5&release_date.gte=@today-120&release_date.lte=@today&sort_by=popularity.desc&vote_count.gte=30', boxed: true };
+const POPULAR: RowConfig = { title: 'Populární', path: '/discover/movie', params: '&with_release_type=4%7C5&primary_release_date.lte=@today-150&sort_by=popularity.desc&vote_count.gte=500', wide: true };
+const COMEDY: RowConfig = { title: 'Komedie', path: '/discover/movie', params: RELEASED + '&with_genres=35&sort_by=popularity.desc&vote_count.gte=100', shuffle: 10 };
+const TOP_RATED: RowConfig = { title: 'Vysoce hodnocené', path: '/discover/movie', params: '&primary_release_date.gte=1990-01-01&sort_by=vote_average.desc&vote_count.gte=3000', shuffle: 3, wide: true };
+const ACTION: RowConfig = { title: 'Akční', path: '/discover/movie', params: RELEASED + '&with_genres=28&sort_by=popularity.desc&vote_count.gte=100', shuffle: 10 };
 // Skupiny po RECO_GROUP_SIZE řadách, v každé stejný rytmus:
 //   2× běžná · zvýrazněná (boxed) · 2× běžná · na šířku (wide) · 2× běžná
 // boxed: true = červený blok, 'yellow' = žlutý (2. skupina se tím odliší),
@@ -26,11 +31,11 @@ const RECO_ROWS: RowConfig[] = [
   // ----- skupina 1 -----
   { title: 'Rodinné', path: '/discover/movie', params: RELEASED + '&with_genres=10751&sort_by=popularity.desc&vote_count.gte=100', shuffle: 5 },
   { title: 'Animované', path: '/discover/movie', params: RELEASED + '&with_genres=16&sort_by=popularity.desc&vote_count.gte=100', shuffle: 5 },
-  { title: 'Nově ke zhlédnutí', path: '/discover/movie', params: '&with_release_type=4%7C5&release_date.gte=@today-120&release_date.lte=@today&sort_by=popularity.desc&vote_count.gte=30', boxed: true },
+  NEW_RELEASES,
   { title: 'Náhodný tip', path: '/discover/movie', params: RELEASED + NO_HORROR + '&with_genres=' + FAMILY_GENRES + '&primary_release_date.gte=1990-01-01&sort_by=popularity.desc&vote_average.gte=7&vote_count.gte=500', shuffle: 40 },
   { title: 'Fantasy', path: '/discover/movie', params: RELEASED + NO_HORROR + '&with_genres=14&sort_by=popularity.desc&vote_count.gte=100', shuffle: 8 },
-  { title: 'Populární', path: '/discover/movie', params: '&with_release_type=4%7C5&primary_release_date.lte=@today-150&sort_by=popularity.desc&vote_count.gte=500', wide: true },
-  { title: 'Komedie', path: '/discover/movie', params: RELEASED + '&with_genres=35&sort_by=popularity.desc&vote_count.gte=100', shuffle: 10 },
+  POPULAR,
+  COMEDY,
   { title: 'Dobrodružné', path: '/discover/movie', params: RELEASED + NO_HORROR + '&with_genres=12&sort_by=popularity.desc&vote_count.gte=100', shuffle: 8 },
   // ----- skupina 2 -----
   { title: 'Skryté klenoty', path: '/discover/movie', params: '&with_genres=' + FAMILY_GENRES + '&without_genres=27%2C53&primary_release_date.gte=2000-01-01&primary_release_date.lte=@today-365&sort_by=popularity.desc&vote_average.gte=7.2&vote_count.gte=300&vote_count.lte=3000', shuffle: 15 },
@@ -38,9 +43,32 @@ const RECO_ROWS: RowConfig[] = [
   { title: 'Novinky pro celou rodinu', path: '/discover/movie', params: '&with_genres=10751%7C16&with_release_type=4%7C5&release_date.gte=@today-365&release_date.lte=@today&sort_by=popularity.desc&vote_count.gte=30', boxed: 'yellow' },
   { title: 'Rodinná klasika (1990–2010)', path: '/discover/movie', params: '&with_genres=10751&primary_release_date.gte=1990-01-01&primary_release_date.lte=2010-12-31&sort_by=popularity.desc&vote_count.gte=1000', shuffle: 10 },
   { title: 'České filmy a pohádky', path: '/discover/movie', params: '&with_original_language=cs&with_genres=10751%7C14%7C16%7C35&sort_by=popularity.desc&vote_count.gte=20', shuffle: 3 },
-  { title: 'Vysoce hodnocené', path: '/discover/movie', params: '&primary_release_date.gte=1990-01-01&sort_by=vote_average.desc&vote_count.gte=3000', shuffle: 3, wide: true },
+  TOP_RATED,
   { title: 'Sci-Fi', path: '/discover/movie', params: RELEASED + NO_HORROR + '&with_genres=878&sort_by=popularity.desc&vote_count.gte=100', shuffle: 8 },
-  { title: 'Akční', path: '/discover/movie', params: RELEASED + '&with_genres=28&sort_by=popularity.desc&vote_count.gte=100', shuffle: 10 },
+  ACTION,
+];
+function genre(title: string, id: number): RowConfig {
+  return { title, path: '/discover/movie', params: RELEASED + '&with_genres=' + id + '&sort_by=popularity.desc&vote_count.gte=100', shuffle: 8 };
+}
+
+const ADULT_ROWS: RowConfig[] = [
+  genre('Thrillery', 53),
+  genre('Sci-Fi', 878),
+  NEW_RELEASES,
+  genre('Horory', 27),
+  genre('Krimi', 80),
+  POPULAR,
+  COMEDY,
+  genre('Drama', 18),
+
+  { title: 'Skryté klenoty', path: '/discover/movie', params: '&primary_release_date.gte=2000-01-01&primary_release_date.lte=@today-365&sort_by=popularity.desc&vote_average.gte=7.2&vote_count.gte=300&vote_count.lte=3000', shuffle: 15 },
+  genre('Mysteriózní', 9648),
+  { title: 'Nové thrillery', path: '/discover/movie', params: '&with_genres=53&with_release_type=4%7C5&release_date.gte=@today-365&release_date.lte=@today&sort_by=popularity.desc&vote_count.gte=30', boxed: 'yellow' },
+  { title: 'Filmová klasika (1990–2010)', path: '/discover/movie', params: '&primary_release_date.gte=1990-01-01&primary_release_date.lte=2010-12-31&sort_by=popularity.desc&vote_count.gte=1000', shuffle: 10 },
+  { title: 'České filmy', path: '/discover/movie', params: '&with_original_language=cs&sort_by=popularity.desc&vote_count.gte=20', shuffle: 3 },
+  TOP_RATED,
+  genre('Fantasy', 14),
+  ACTION,
 ];
 export const RECO_GROUP_SIZE = 8;
 
@@ -51,12 +79,13 @@ export const RECO_GROUP_SIZE = 8;
 // .pt-reco-row--<theme>. theme = barevný pás přes celou šířku stránky
 // s malůvkami, snow = v pásu trvale padá sníh, restyle = po dobu
 // sezóny jiný box u jiné řady.
-// 207317 = TMDB klíčové slovo „christmas"; jen rodinné/komedie/animované/fantasy.
+// 207317 = TMDB klíčové slovo „christmas"; v dětském režimu jen rodinné/komedie/animované/fantasy.
 const RECO_SEASONAL = [
   {
     from: [11, 15], to: [12, 31], replace: 0,
     // pás je červený → „Nově ke zhlédnutí" je po dobu sezóny šedé
     restyle: [{ index: 2, boxed: 'gray' }],
+    adultParams: RELEASED + '&with_keywords=207317&sort_by=popularity.desc&vote_count.gte=100',
     row: { title: 'Vánoční', path: '/discover/movie', params: RELEASED + NO_HORROR + '&with_keywords=207317&with_genres=10751%7C35%7C16%7C14&sort_by=popularity.desc&vote_count.gte=100', shuffle: 3, theme: 'xmas', snow: true },
   },
 ];
@@ -66,13 +95,13 @@ function recoNow() {
   return typeof window.__PT_NOW__ === 'number' ? new Date(window.__PT_NOW__) : new Date();
 }
 
-export function activeRecoRows(d = recoNow()) {
-  const rows = RECO_ROWS.slice();
+export function activeRecoRows(d = recoNow(), adult = false) {
+  const rows = (adult ? ADULT_ROWS : RECO_ROWS).slice();
   const md = (d.getMonth() + 1) * 100 + d.getDate();
   for (let i = 0; i < RECO_SEASONAL.length; i++) {
     const s = RECO_SEASONAL[i];
     if (md < s.from[0] * 100 + s.from[1] || md > s.to[0] * 100 + s.to[1]) continue;
-    rows[s.replace] = s.row;
+    rows[s.replace] = adult ? Object.assign({}, s.row, { params: s.adultParams }) : s.row;
     for (let j = 0; s.restyle && j < s.restyle.length; j++) {
       const src = rows[s.restyle[j].index];
       const copy = Object.assign({}, src);

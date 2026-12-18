@@ -1,6 +1,6 @@
 // ----- nejlepší verze ve výsledcích hledání -----
 // Při hledání z posteru se uloží kontext filmu (název, rok). Stránka
-// hledání pak vybere verzi, kterou by člověk pustil (CZ dabing →
+// hledání pak vybere verzi, kterou by člověk pustil (jazyk dle režimu →
 // kvalita → lajky; jen správný rok/délka, bez dislike a CAM), naklonuje
 // ji jako první kartu (červený rámeček) a fokus jde rovnou na ni –
 // OK, OK a hraje. Ostatní výsledky zůstávají pod ní.
@@ -19,11 +19,16 @@ export function saveSearchContext(m: import('../../domain/types').Movie) {
   } catch (e) {}
 }
 
+export function searchPhrase() {
+  try {
+    return decodeURIComponent(location.pathname.replace(/^\/hledej\//, '')).replace(/\/$/, '');
+  } catch (e) { return ''; }
+}
+
 export function readSearchContext() {
   try {
     const c = JSON.parse(sessionStorage.getItem(SEARCH_CTX_KEY) || 'null');
     if (!c || Date.now() - c.t > SEARCH_CTX_TTL) return null;
-    const q = decodeURIComponent(location.pathname.replace(/^\/hledej\//, '')).replace(/\/$/, '');
-    return q === c.title ? c : null;
+    return searchPhrase() === c.title ? c : null;
   } catch (e) { return null; }
 }

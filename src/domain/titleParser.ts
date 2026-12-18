@@ -5,7 +5,7 @@ export function normTitle(str?: string) {
   if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return ' ' + s.replace(/[^a-z0-9]+/g, ' ').replace(/^\s+|\s+$/g, '') + ' ';
 }
-const MOVIE_QUERY_NOISE = /(^| )(cz|sk|en|eng|dabing|dab|titulky|tit|cztit|sktit|czdab|skdab|cesky|ceske|cele|cely|film|1080p|720p|2160p|480p|4k|uhd|fhd|hd|hdrip|webrip|webdl|web|bluray|brrip|dvdrip|x264|x265|h264|hevc)(?= |$)/g;
+const MOVIE_QUERY_NOISE = /(^| )(cz|sk|en|eng|dabing|dab|titulky|tit|cztit|cztitulky|czsub|czsubs|sktit|czdab|skdab|cesky|ceske|cele|cely|film|1080p|720p|2160p|480p|4k|uhd|fhd|hd|hdrip|webrip|webdl|web|bluray|brrip|dvdrip|x264|x265|h264|hevc)(?= |$)/g;
 
 // „Shrek 2 (2004) CZ dabing 1080p" → {title: 'shrek 2', year: '2004'}
 export function cleanMovieQuery(q: string) {
@@ -42,6 +42,10 @@ export function videoTitleQuery(name: string) {
   MOVIE_QUERY_NOISE.lastIndex = 0;
   if (nm && nm.index > 0) s = s.slice(0, nm.index + 1);
   return { title: s.replace(/\s+/g, ' ').replace(/^ | $/g, ''), year: year };
+}
+
+export function isSeriesEpisode(name: string) {
+  return SERIES_CUT.test(normTitle(name));
 }
 
 // dotazy od nejpřesnějšího: celý název, pak bez posledních slov

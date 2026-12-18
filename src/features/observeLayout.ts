@@ -1,3 +1,4 @@
+import { mountProfileSwitch } from './profileSwitch';
 import { addSwitchButton, alignPagination, alignPremiumToSearch, moveTimeFilters, placeFavorites,
   tidyAccountBar, tidyFavoritesLayout } from './layout';
 import { renderHistory } from './favorites/history';
@@ -31,6 +32,7 @@ export function observeLayout(type: string) {
     pending = false;
     if (observer) observer.disconnect();
     try {
+      if (type === 'home' || listing) mountProfileSwitch();
       tidyAccountBar();
       if (type === 'home') alignPremiumToSearch();
       if (type === 'favorites') {

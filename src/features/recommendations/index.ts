@@ -1,4 +1,5 @@
-import { recoState, type Strip, type Row, type Card } from './state';
+import { adultMode } from '../../core/profile';
+import { allRecoCards, unregister, recoState, type Strip, type Row, type Card } from './state';
 import type { Position } from '../../domain/types';
 import { firstVideoLink } from '../../core/dom';
 import { focusEl } from '../../core/navigation';
@@ -134,7 +135,22 @@ interface Group { el: HTMLElement; states: Row[]; loaded: boolean }
 let recoGroups: Group[] = [];
 let recoGroupIndex = 0;
 
-function buildRecoRows(box: HTMLElement, restore?: Position) {
+export function resetRecoForProfile(focusFirst = false) {
+  const rows = document.getElementById('pt-reco-rows');
+  if (!rows) return;
+  cancelRestore();
+  allRecoCards().forEach(unregister);
+  recoState.length = 0;
+  recoGroups = [];
+  rows.remove();
+  document.getElementById('pt-theme-css')?.remove();
+  if (document.body.classList.contains('pt-reco')) {
+    hideRecoBackdrop();
+    buildRecoRows(recoContainer(), undefined, focusFirst);
+  }
+}
+
+function buildRecoRows(box: HTMLElement, restore?: Position, focusFirst = true) {
   let rows = document.getElementById('pt-reco-rows');
   if (rows) {
     cancelRestore();
@@ -154,7 +170,7 @@ function buildRecoRows(box: HTMLElement, restore?: Position) {
   // je vždy jen jedna, mezi nimi se přechází šipkou dolů/nahoru na
   // kraji skupiny (další skupina se načte až při prvním zobrazení)
   const half = RECO_GROUP_SIZE;
-  const allRows = activeRecoRows();
+  const allRows = activeRecoRows(undefined, adultMode);
   const initial = restore && restore.g >= 0 && restore.g * half < allRows.length ? restore.g : 0;
   for (let g = 0; g * half < allRows.length; g++) {
     const groupEl = document.createElement('div');
@@ -194,7 +210,7 @@ function buildRecoRows(box: HTMLElement, restore?: Position) {
         loading: false,
         seen: {},
         strip: strip,
-        focusFirst: !restore && g === 0 && i === 0,
+        focusFirst: focusFirst && !restore && g === 0 && i === 0,
         movies: [],
         views: {},
         lo: 0,
@@ -331,6 +347,7 @@ function loadRecoPage(state: Row) {
   const wanted = state.base + state.page + 1;
   tmdbFetch(state.cfg, wanted)
     .then(function (data) {
+      if (recoState.indexOf(state) === -1) return;
       state.loading = false;
       state.totalPages = Math.min(data.total_pages || 1, 500);
       const list = data.results || [];
@@ -366,6 +383,7 @@ function loadRecoPage(state: Row) {
       }
     })
     .catch(function () {
+      if (recoState.indexOf(state) === -1) return;
       state.loading = false;
       removeRecoSkeletons(state.strip);
       continueRestore(state, true);

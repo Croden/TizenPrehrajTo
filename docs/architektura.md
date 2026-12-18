@@ -8,6 +8,7 @@ Aplikace rozšiřuje existující web prehrajto.cz. Hostitelská stránka dodáv
 | --- | --- | --- |
 | Spuštění a odhalení stránky | [main.ts](../src/main.ts), [lifecycle.ts](../src/core/lifecycle.ts) | dev, launch, restore |
 | Klávesy, fokus, scroll | [core](../src/core/) | remote, scroll, webos, android |
+| Režim doporučení a jazyka | [profile.ts](../src/core/profile.ts), [profileSwitch.ts](../src/features/profileSwitch.ts) | profile, unit/domain |
 | Změny DOM hostitele | [observeLayout.ts](../src/features/observeLayout.ts), [layout.ts](../src/features/layout.ts) | ui, recycling, bestfav |
 | Řady, sezóny, karty, návrat z hledání | [recommendations](../src/features/recommendations/) | reco, restore, recycling, season, performance |
 | Výběr titulu, verze a parsování titulků | [domain](../src/domain/) | unit/domain |

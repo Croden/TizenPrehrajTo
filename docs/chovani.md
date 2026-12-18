@@ -8,6 +8,12 @@ Při spuštění na oblíbených se otevřou Doporučení. `pt-launched` v sessi
 
 Šipka dolů u vyhledávacího pole přesune fokus do vlastní kopie našeptávače. Zpět z pole vybere první návrh, pokud existuje. Zpět ze seznamu vrátí fokus do pole. U videa jde šipka dolů nejprve na srdíčko, pokud existuje. Při úpravách `tidyFavoritesLayout` vždy prověř, že se v hlavní části stránky neztratí vlastní prvky modu včetně `#pt-reco` a historie.
 
+## Dětský režim a režim pro dospělé od 1.23.0
+
+Z konce vyhledávacího pole vede šipka doprava na přepínač. OK mění režim, doleva nebo Zpět vrací fokus do pole. Svislá navigace přepínač přeskakuje. Volba se ukládá do `tizenprehrajto.profile` v localStorage jako `kids` nebo `adult`. Bez uložené volby se použije dětský režim s původními řadami.
+
+Režim pro dospělé nabízí mimo jiné sci-fi, horory, krimi, thrillery a dramata. Oba režimy mají dvě skupiny po osmi řadách a sezónní vánoční scénu. Změna hned obnoví nabídku nebo výběr nejlepší verze. Když se režim změnil během hledání, návrat do doporučení otevře první řadu. Režimy upravují doporučení a jazykovou preferenci. Dětský režim nezamyká obsah webu ani nefiltruje věkovou přístupnost.
+
 ## Doporučení od 1.13.0
 
 [Konfigurace řad](../src/features/recommendations/rows.ts) definuje 16 řad ve dvou skupinách po osmi. V každé skupině jsou dvě běžné řady, zvýrazněná řada, dvě běžné, široká a další dvě běžné. Volba `shuffle` určuje počet možných počátečních stránek. Šipka dolů z poslední řady otevře další skupinu. Doprava se průběžně doplňují stránky TMDB. Podrobnosti o recyklaci karet a obrázcích popisuje [virtualizace](architektura.md#doporučení).
@@ -39,7 +45,7 @@ U videí se na fokus po 500 ms střídají náhledy načtené z `data-src`. Po o
 
 ### Nejlepší verze a srdíčko od 1.22.0
 
-Při hledání z posteru [výběr nejlepší verze](../src/features/search/best.ts) naklonuje vítěznou kartu na začátek. Při ručním hledání nic nepřidává. Z vhodných verzí upřednostní český dabing, rozlišení a hodnocení. Záznamům z kina ubírá body.
+Při hledání z posteru [výběr nejlepší verze](../src/features/search/best.ts) naklonuje vítěznou kartu na začátek. V dětském režimu má přednost český dabing a ruční hledání pořadí výsledků webu zachová. V režimu pro dospělé mají přednost české titulky podle názvu videa, poté titulky bez bližšího označení a následně dabing. Výběr se uplatní i při ručním hledání se shodou názvu a případného roku. Při stejné jazykové preferenci rozhoduje rozlišení a hodnocení. Záznamům z kina ubírá body.
 
 Oblíbená verze dostává 10 000 bodů navíc. U stejného filmu může chybět rok, jiný rok je vyloučený. Ruční volba má přednost i přes záporné hodnocení nebo nahrávku z kina. Rozhodují normalizované odkazy uložené v `tizenprehrajto.favHrefs`. Seznam i `favTitles` se při otevření obnovují nejvýše jednou za šest hodin. První stránku lze převzít z DOM, další se načítají ve volných chvílích.
 

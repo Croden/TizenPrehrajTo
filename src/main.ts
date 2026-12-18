@@ -1,3 +1,5 @@
+import { refreshProfile } from './core/profile';
+import { applyProfile } from './features/profileSwitch';
 import { customJs } from './customJs';
 import { pageType, whenDomReady } from './core/dom';
 import { onKeyDown } from './core/keyboard';
@@ -49,6 +51,7 @@ function start() {
   window.addEventListener('pageshow', function (ev) {
     if (ev.persisted && document.body && document.body.classList.contains('pt-ready')) {
       document.documentElement.classList.remove('pt-loading');
+      if (refreshProfile()) applyProfile(true);
     }
   });
 
@@ -83,6 +86,7 @@ function start() {
   window.addEventListener('keydown', onKeyDown, true);
 
   whenDomReady(function () {
+    refreshProfile();
     markLoading();
     injectCss();
     const type = pageType();

@@ -91,7 +91,7 @@ function hideEmptyHeaderBoxes() {
     if (el.style.display === 'none') continue;
     if (input && (el === input || el.contains(input) || input.contains(el))) continue;
     if (switchRow && (el.contains(switchRow) || switchRow.contains(el))) continue;
-    if (el.id === 'pt-suggest' || (el.closest && el.closest('#pt-suggest'))) continue;
+    if (el.closest('#pt-suggest, #pt-profile-switch')) continue;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     const cs = getComputedStyle(el);
@@ -285,7 +285,7 @@ export function alignPremiumToSearch() {
   }
   const box = item ? (item.querySelector('a, button') || item) : links;
   const r = box.getBoundingClientRect();
-  const ir = input.getBoundingClientRect();
+  const ir = (document.getElementById('pt-profile-switch') || input).getBoundingClientRect();
   if (!r.width || !ir.width) return;
   const d = Math.round(r.right - ir.right);
   if (d) {
