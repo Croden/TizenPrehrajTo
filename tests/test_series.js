@@ -193,6 +193,36 @@ test('osm sekcí s rozdílnými prvními postery a známými komediemi v obou re
   }
 });
 
+test('hodnocení patří konkrétnímu dílu vpravo nahoře a bez hlasů se nezobrazí', async ({browser}) => {
+  const { page } = await open(browser);
+  await page.route('**/tv/2190/season/1?**', r => r.fulfill({
+    json: { episodes: [
+      { episode_number: 1, vote_average: 7.864 },
+      { episode_number: 2, vote_average: 9 },
+      { episode_number: 3, vote_average: 0 },
+      { episode_number: 4 }
+    ] }, headers: {'access-control-allow-origin':'*'}
+  }));
+  await page.keyboard.press('Enter');
+  const pictures = page.locator('.pt-episode-picture');
+  const first = pictures.first().locator('.pt-reco-rating');
+  const second = pictures.nth(1).locator('.pt-reco-rating');
+  await expect(first).toHaveText('★ 7.9');
+  await expect(first).toBeVisible();
+  const image = await pictures.first().boundingBox();
+  const badge = await first.boundingBox();
+  expect(badge.y - image.y).toBeCloseTo(6);
+  expect(image.x + image.width - badge.x - badge.width).toBeCloseTo(6);
+  await pictures.nth(1).hover();
+  await expect(second).toBeVisible();
+  await expect(second).toHaveText('★ 9.0');
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('ArrowRight');
+  await expect(first).toBeHidden();
+  await expect(second).toBeVisible();
+  await expect(pictures.locator('.pt-reco-rating')).toHaveCount(2);
+});
+
 test('mřížka epizod s náhledy, skok po pěti, poslední krátký řádek a rychlá změna řady', async ({browser}) => {
   const { page } = await open(browser);
   await page.route('**/tv/2190/season/1?**', r => r.fulfill({

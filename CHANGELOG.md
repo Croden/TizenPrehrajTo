@@ -4,6 +4,10 @@
 
 ## Vydané verze
 
+### [v1.27.1](https://github.com/Croden/TizenPrehrajTo/compare/v1.27.0...v1.27.1) · 2026-12-19
+
+- Při výběru dílu se v pravém horním rohu náhledu zobrazí hvězdička s hodnocením dané epizody z TMDB.
+
 ### [v1.27.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.26.2...v1.27.0) · 2026-12-19
 
 - Záložka Doporučení se jmenuje Filmy. Vedle ní jsou Seriály s vlastní nabídkou posterů a vyhledáváním podle názvu.

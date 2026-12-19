@@ -6,6 +6,7 @@ export interface Episode { season: number; episode: number }
 export interface Season { season_number: number; episode_count: number; air_date?: string }
 export interface EpisodeDetail {
   episode_number: number;
+  vote_average?: number;
   still_path?: string;
   name?: string;
   overview?: string;

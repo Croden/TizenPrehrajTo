@@ -136,6 +136,11 @@ function episodeButton(item: EpisodeDetail, ep: Episode, show: TmdbResult, card:
   };
   picture.appendChild(img);
   picture.appendChild(element('span', 'pt-episode-code', episodeCode(ep)));
+  if (item.vote_average) {
+    const meta = element('span', 'pt-reco-meta');
+    meta.appendChild(element('span', 'pt-reco-rating', '★ ' + item.vote_average.toFixed(1)));
+    picture.appendChild(meta);
+  }
   if (item.runtime) picture.appendChild(element('span', 'pt-episode-time', item.runtime + ' min'));
   if (watched) {
     const state = watched.finished ? '✓ Dokoukáno' : 'Rozkoukáno';

@@ -9,7 +9,8 @@ a.pt-reco-card {
 }
 
 /* Oba štítky patří dovnitř obrázku, včetně širokých karet. */
-.pt-reco-poster > .pt-reco-meta {
+.pt-reco-poster > .pt-reco-meta,
+.pt-episode-picture > .pt-reco-meta {
   position: absolute;
   top: 6px;
   right: 6px;
@@ -33,7 +34,9 @@ a.pt-reco-card {
 
 a.pt-reco-card:focus .pt-reco-quality:not(:empty),
 a.pt-reco-card:focus .pt-reco-rating:not(:empty),
-a.pt-reco-card:hover .pt-reco-rating:not(:empty) {
+a.pt-reco-card:hover .pt-reco-rating:not(:empty),
+.pt-episode:focus .pt-reco-rating,
+.pt-episode:hover .pt-reco-rating {
   display: inline-block;
 }
 
