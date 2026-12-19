@@ -4,6 +4,11 @@
 
 ## Vydané verze
 
+### [v1.26.2](https://github.com/Croden/TizenPrehrajTo/compare/v1.26.1...v1.26.2) · 2026-12-19
+
+- Při otevření výsledků hledání se vybere doporučená dlaždice i při pomalém načítání údajů o filmu.
+- Po automatickém přechodu na anglický název se doporučení doplní i v případě, že web zobrazí výsledky později. Pokud už píšete nebo se pohybujete šipkami, výběr se nezmění.
+
 ### [v1.26.1](https://github.com/Croden/TizenPrehrajTo/compare/v1.26.0...v1.26.1) · 2026-12-18
 
 - Na starších televizích LG s webOS se video zobrazí přes celou obrazovku. Obraz už není posunutý doprava a dolů mimo displej.

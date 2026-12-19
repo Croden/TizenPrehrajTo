@@ -1,3 +1,4 @@
+import { refreshSearchResults } from '../core/lifecycle';
 import { mountLanguageSwitch } from './search/language';
 import { mountProfileSwitch } from './profileSwitch';
 import { addSwitchButton, alignPagination, alignPremiumToSearch, moveTimeFilters, placeFavorites,
@@ -43,6 +44,7 @@ export function observeLayout(type: string) {
         moveTimeFilters();
       }
       if (listing) {
+        if (type === 'search' && document.body.classList.contains('pt-ready')) refreshSearchResults();
         placeFavorites();
         if (type === 'search') syncBestHeart();
         alignPagination();

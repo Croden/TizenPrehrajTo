@@ -120,15 +120,17 @@ function start() {
     observeLayout(type);
     revealWhenSettled(type);
 
-    // Vue komponenta vyhledávání se renderuje chvíli po DOMContentLoaded
-    let tries = 0;
-    const timer = setInterval(function () {
-      const input = document.querySelector('input.video-search-phrase');
-      if (input || ++tries > 20) {
-        clearInterval(timer);
-        autofocusOnce(type);
-      }
-    }, 250);
+    // Na stránce hledání řídí fokus až výběr nejlepší verze.
+    if (type === 'home' || type === 'favorites') {
+      let tries = 0;
+      const timer = setInterval(function () {
+        const input = document.querySelector('input.video-search-phrase');
+        if (input || ++tries > 20) {
+          clearInterval(timer);
+          autofocusOnce(type);
+        }
+      }, 250);
+    }
     customJs();
   });
 }

@@ -1,4 +1,4 @@
-const { test, expect, context, ready, rowsReady, loadMod } = require('./helper');
+const { test, expect, context, ready, rowsReady, loadMod, pauseTimers } = require('./helper');
 const { catalog } = require('./catalog');
 const root = 'https://prehrajto.cz';
 const cs = 'Červená želva';
@@ -79,6 +79,69 @@ for (const adult of [false,true]) {
     await expect(page.locator('.pt-reco-card:focus .pt-reco-title')).toHaveText(cs);
   });
 }
+test('Pomalý detail filmu nepředá první fokus původní kartě webu', async ({browser}) => {
+  const {page} = await start(browser,false,{[cs]:cs+' 2016 CZ dabing 1080p'});
+  await pauseTimers(page);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/3/movie/901?*', async route => {
+    await pending;
+    await route.fallback();
+  });
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/hledej/'+encodeURIComponent(cs));
+  await page.clock.runFor(400);
+  const earlyFocus = await page.locator('.video-wrapper a:focus').count();
+  release();
+  await expect(page.locator('#pt-movie')).toBeAttached();
+  await page.clock.runFor(200);
+  await expect(page.locator('.pt-best a')).toBeFocused();
+  expect(earlyFocus).toBe(0);
+});
+
+for (const editing of [false,true]) {
+  test('Po přechodu na angličtinu pozdní výsledky '+(editing ? 'nepřeruší psaní' : 'dostanou doporučení a fokus'), async ({browser}) => {
+    const {page,requests} = await start(browser,false,{}, {fr:true});
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/hledej/'+encodeURIComponent(en));
+    await ready(page);
+    const input = page.locator('input.video-search-phrase');
+    if (editing) await input.fill('Jiný dotaz');
+    await page.locator('.video-listing').evaluate((listing,title) => {
+      listing.innerHTML = ['720p','4K'].map(q => '<div class="video-wrapper"><a class="video--link" href="/'+q+
+        '"><h3 class="video__title">'+title+' 2016 CZ dabing '+q+'</h3></a></div>').join('');
+    },en);
+    const best = page.locator('.pt-best a');
+    await expect(best).toHaveAttribute('href','/4K');
+    await expect(editing ? input : best).toBeFocused();
+    await expect.poll(()=>cached(page)).toMatchObject({query:en,n:2,other:{query:cs,n:0}});
+    // Počet karet i první originál zůstanou stejné, změní se jen druhý.
+    await page.locator('.video-wrapper:not(.pt-best)').last().evaluate(card => {
+      card.outerHTML = card.outerHTML.replace(/4K/g,'480p');
+    });
+    await expect(best).toHaveAttribute('href','/720p');
+    await expect(editing ? input : best).toBeFocused();
+    expect(requests.pages).toEqual([cs,en]);
+  });
+}
+
+test('Pozdní alternativní název doplní doporučení i v nezměněném anglickém výpisu', async ({browser}) => {
+  const {page} = await start(browser,false,{[en]:'Red Turtle 2016 CZ dabing'});
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/3/movie/901?*', async route => {
+    if (!page.url().endsWith(encodeURIComponent(en))) return route.fallback();
+    await pending;
+    await route.fulfill({headers:cors,json:{id:901,title:cs,alternative_titles:{titles:[{iso_3166_1:'US',title:'Red Turtle'}]}}});
+  });
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/hledej/'+encodeURIComponent(en));
+  await ready(page);
+  await expect(page.locator('.video-wrapper a')).toBeFocused();
+  release();
+  await expect(page.locator('.pt-best a')).toBeFocused();
+});
+
 test('Druhý název při omezení nikdy neznamená nedostupnost',async({browser})=>{
   const titles = {[cs]:'Jiný film 2016', [en]:429};
   const {page,requests} = await start(browser,false,titles);

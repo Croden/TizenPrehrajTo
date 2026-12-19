@@ -67,6 +67,8 @@ Pokud známe délku z TMDB, běžná verze musí trvat přibližně 65 až 145 %
 
 Při hledání z posteru [výběr nejlepší verze](../src/features/search/best.ts) naklonuje vítěznou kartu na začátek. V dětském režimu má přednost český dabing a ruční hledání pořadí výsledků webu zachová. V režimu pro dospělé mají přednost české titulky podle názvu videa, poté titulky bez bližšího označení, slovenské titulky a následně dabing. Výběr se uplatní i při ručním hledání se shodou názvu a případného roku. Při stejné jazykové preferenci rozhoduje rozlišení a hodnocení. Záznamům z kina ubírá body.
 
+Výsledky dostanou fokus při odhalení stránky až po výběru nejlepší verze. Když web později doplní nebo vymění karty nebo dorazí detail s alternativními názvy, výběr se přepočítá i po automatické změně jazyka. Doporučená karta převezme fokus jen do první akce uživatele.
+
 Oblíbená verze dostává 10 000 bodů navíc. U stejného filmu může chybět rok, jiný rok je vyloučený. Ruční volba má přednost i přes záporné hodnocení nebo nahrávku z kina. Rozhodují normalizované odkazy uložené v `tizenprehrajto.favHrefs`. Seznam i `favTitles` se při otevření obnovují nejvýše jednou za šest hodin. První stránku lze převzít z DOM, další se načítají ve volných chvílích.
 
 Zrcadlo `.pt-fav-mirror` nemá duplicitní identifikátory a přeposílá kliknutí originálu. Po změně originálu se aktualizuje i kopie a zachová fokus. Zaškrtnutý checkbox v dialogu znamená odebrání z oblíbených. Přidání bez dialogu i změna přes dialog ihned upraví místní seznam.

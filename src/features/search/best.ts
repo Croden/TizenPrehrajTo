@@ -10,10 +10,18 @@ import { isFavoriteHref } from '../../services/favorites';
 import { parseSearchResults } from '../../services/prehrajto';
 import { readSearchContext, searchPhrase } from './context';
 
-let processed: Element | null = null;
-let count = 0;
-let first: Element | null = null;
+let originals: NodeListOf<HTMLElement> | undefined;
+let lastMovie: typeof searchMovie = null;
+let lastPick: Element | null = null;
 let lastMode = false;
+
+function sameResults(wrappers: NodeListOf<HTMLElement>) {
+  if (!originals || originals.length !== wrappers.length) return false;
+  for (let i = 0; i < wrappers.length; i++) {
+    if (originals[i] !== wrappers[i]) return false;
+  }
+  return true;
+}
 
 export function injectBestPick() {
   const ctx = readSearchContext();
@@ -24,11 +32,12 @@ export function injectBestPick() {
     document.querySelector('.video-listing');
   if (!listing) return false;
   const wrappers = listing.querySelectorAll<HTMLElement>('.video-wrapper:not(.pt-best)');
-  if (processed === listing && count === wrappers.length && lastMode === adultMode && first === wrappers[0]) return true;
-  listing.querySelector('.video-wrapper.pt-best')?.remove();
-  first = wrappers[0];
-  processed = listing;
-  count = wrappers.length;
+  const current = listing.querySelector('.video-wrapper.pt-best');
+  // Web může vyměnit část výpisu nebo odstranit kopii. Detail s dalšími
+  // názvy filmu může dorazit i po odhalení stránky.
+  if (lastMovie === searchMovie && lastMode === adultMode && current === lastPick && sameResults(wrappers)) return true;
+  originals = wrappers;
+  lastMovie = searchMovie;
   lastMode = adultMode;
   const items = [];
   let best = null;
@@ -52,6 +61,13 @@ export function injectBestPick() {
     if (!best || sc > best.sc) best = { el: wrappers[i], sc, fav };
   }
   updateFromSearch(movie, items, ctx?.query || (movie.orig === searchPhrase() ? movie.orig : movie.title), ctx?.missed);
+  if (current && best && current.__ptOrig === best.el) {
+    current.classList.toggle('pt-best--fav', best.fav);
+    lastPick = current;
+    return true;
+  }
+  current?.remove();
+  lastPick = null;
   if (!best) return true;
   const clone = best.el.cloneNode(true) as HTMLElement;
   clone.classList.add('pt-best');
@@ -64,6 +80,7 @@ export function injectBestPick() {
   const ids = clone.querySelectorAll('[id]');
   for (let k = 0; k < ids.length; k++) ids[k].removeAttribute('id');
   listing.insertBefore(clone, listing.firstChild);
+  lastPick = clone;
   syncBestHeart();
   return true;
 }

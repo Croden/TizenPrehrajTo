@@ -26,9 +26,22 @@ function autofocus(type: string) {
     // oblíbená i právě sledovaná: rovnou první video (vyhledávání je
     // o řádek výš); prázdný seznam → vyhledávání
     focusEl(firstVideoLink() || document.querySelector('input.video-search-phrase'));
-  } else if (type === 'search') {
-    const first = document.querySelector('#snippet-videoListing-videoListingWrapper a.video--link');
-    focusEl(first || document.querySelector('input.video-search-phrase'));
+  }
+}
+
+// Dokud uživatel nezačal stránku ovládat, může pozdní doporučení
+// nahradit původně vybrané video nebo pole prázdného výpisu.
+let initialSearchFocus: Element | null = null;
+let searchInteracted = false;
+export function refreshSearchResults() {
+  injectBestPick();
+  if (searchInteracted) return;
+  const first = document.querySelector('.video-wrapper.pt-best a.video--link') ||
+    document.querySelector('#snippet-videoListing-videoListingWrapper a.video--link') ||
+    document.querySelector('input.video-search-phrase');
+  if (first && first !== initialSearchFocus) {
+    initialSearchFocus = first;
+    focusEl(first);
   }
 }
 
@@ -116,18 +129,28 @@ function handleBlockedSearch() {
 
 function revealPage(type: string) {
   tidyAccountBar();
+  // fokus ještě před odhalením, ať se nezvýrazní až dodatečně
   if (type === 'search') {
-    injectBestPick();
+    refreshSearchResults();
     handleBlockedSearch();
     tryAlternateSearch();
+  } else if (document.querySelector('input.video-search-phrase')) {
+    autofocusOnce(type);
   }
-  // fokus ještě před odhalením, ať se nezvýrazní až dodatečně
-  if (document.querySelector('input.video-search-phrase')) autofocusOnce(type);
   document.body.classList.add('pt-ready');
   document.documentElement.classList.remove('pt-loading');
 }
 
 export function revealWhenSettled(type: string) {
+  if (type === 'search') {
+    const events = ['keydown', 'mousedown', 'click', 'input'];
+    const stop = () => {
+      searchInteracted = true;
+      initialSearchFocus = null;
+      for (const event of events) window.removeEventListener(event, stop, true);
+    };
+    for (const event of events) window.addEventListener(event, stop, true);
+  }
   const start = Date.now();
   const max = document.body.classList.contains('pt-reco') ? 3000 : 1500;
   let stable = 0;
