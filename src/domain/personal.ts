@@ -1,10 +1,10 @@
 import { isSeriesEpisode, titleKey, videoTitleQuery } from './titleParser';
 import type { TmdbResult, WatchedFilm } from './types';
 
-export function watchedFilms(history: { title: string; tmdbId?: number }[]) {
+export function watchedFilms(history: { title: string; tmdbId?: number; series?: unknown }[]) {
   const films: WatchedFilm[] = [];
   for (const item of history) {
-    if (!item.title || isSeriesEpisode(item.title)) continue;
+    if (item.series || !item.title || isSeriesEpisode(item.title)) continue;
     const { title, year } = videoTitleQuery(item.title);
     if (!title && !item.tmdbId) continue;
     if (films.some(f => item.tmdbId && f.id ? item.tmdbId === f.id : title && title === f.title && year === f.year)) continue;

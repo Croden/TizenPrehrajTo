@@ -1,3 +1,5 @@
+import { tryEpisodeSearch } from '../features/series/search';
+import { readSearchContext } from '../features/search/context';
 import { renderHistory } from '../features/favorites/history';
 import { alignPagination, alignPremiumToSearch, moveTimeFilters, placeFavorites, tidyAccountBar, tidyFavoritesLayout } from '../features/layout';
 import { recoRestoring } from '../features/recommendations/index';
@@ -37,7 +39,7 @@ export function refreshSearchResults() {
   injectBestPick();
   if (searchInteracted) return;
   const first = document.querySelector('.video-wrapper.pt-best a.video--link') ||
-    document.querySelector('#snippet-videoListing-videoListingWrapper a.video--link') ||
+    (!readSearchContext()?.series && document.querySelector('#snippet-videoListing-videoListingWrapper a.video--link')) ||
     document.querySelector('input.video-search-phrase');
   if (first && first !== initialSearchFocus) {
     initialSearchFocus = first;
@@ -133,7 +135,9 @@ function revealPage(type: string) {
   if (type === 'search') {
     refreshSearchResults();
     handleBlockedSearch();
-    tryAlternateSearch();
+    const ctx = readSearchContext();
+    if (ctx?.series) tryEpisodeSearch(ctx, searchInteracted);
+    else tryAlternateSearch();
   } else if (document.querySelector('input.video-search-phrase')) {
     autofocusOnce(type);
   }

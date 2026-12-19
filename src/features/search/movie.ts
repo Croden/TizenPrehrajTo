@@ -67,7 +67,7 @@ function infoEl(tag: string, cls: string, text?: string) {
   return el;
 }
 
-function renderMovieInfo(d: import('../../domain/types').MovieDetail) {
+export function renderMovieInfo(d: MovieDetail, host?: HTMLElement) {
   if (document.getElementById('pt-movie')) return;
   const title = d.title || d.original_title || '';
   if (!title) return;
@@ -125,8 +125,10 @@ function renderMovieInfo(d: import('../../domain/types').MovieDetail) {
   const anchor = document.querySelector('main .section__header') ||
     document.getElementById('snippet-videoListing-filterBar') ||
     document.getElementById('snippet-videoListing-videoListingWrapper');
-  document.body.classList.add('pt-movie-info');
-  if (anchor && anchor.parentNode) {
+  if (!host) document.body.classList.add('pt-movie-info');
+  if (host) {
+    host.appendChild(box);
+  } else if (anchor && anchor.parentNode) {
     anchor.parentNode.insertBefore(box, anchor);
   } else {
     const main = document.querySelector('main') || document.body;
@@ -136,10 +138,10 @@ function renderMovieInfo(d: import('../../domain/types').MovieDetail) {
     fitMoviePoster(box, poster);
     // písmo webu se může dočíst později a změnit výšku textu
     setTimeout(function () { fitMoviePoster(box, poster); }, 600);
-    window.addEventListener('load', function () { fitMoviePoster(box, poster); });
+    if (!host) window.addEventListener('load', function () { fitMoviePoster(box, poster); });
   }
   if (d.backdrop_path || d.poster_path) {
-    document.body.classList.add('pt-movie-bg');
+    if (!host) document.body.classList.add('pt-movie-bg');
     showRecoBackdrop(d.backdrop_path
       ? 'https://image.tmdb.org/t/p/w1280' + d.backdrop_path
       : 'https://image.tmdb.org/t/p/w780' + d.poster_path);
@@ -169,6 +171,13 @@ function fitMoviePoster(box: HTMLElement, poster: HTMLElement) {
 export function movieInfoStep() {
   if (movieInfoState === 2) return true;
   if (movieInfoState === 1) return false;
+  const ctx = readSearchContext();
+  if (ctx?.series) {
+    const { show, season, episode } = ctx.series;
+    rememberOriginalLanguage(ctx, { show, season, episode });
+    movieInfoState = 2;
+    return true;
+  }
   if (!getTmdbKey()) { movieInfoState = 2; return true; }
   movieInfoState = 1;
   findSearchMovieId()

@@ -1,5 +1,8 @@
+import { firstSeriesPages } from '../../services/seriesCatalog';
+import { closeSeries, openSeries } from '../series/detail';
+import { recentSeries } from '../../services/seriesHistory';
 import { adultMode } from '../../core/profile';
-import { allRecoCards, unregister, recoState, type Strip, type Row, type Card } from './state';
+import { catalog, allRecoCards, unregister, recoState, type Strip, type Row, type Card } from './state';
 import type { Position } from '../../domain/types';
 import { firstVideoLink } from '../../core/dom';
 import { focusEl } from '../../core/navigation';
@@ -13,7 +16,7 @@ import { TMDB_LS_KEY, decryptTmdbKey, getTmdbKey, tmdbFetch } from '../../servic
 import { hideRecoBackdrop } from '../backdrop';
 import { toPoster } from './card';
 import { clearRecoPos } from './position';
-import { RECO_GROUP_SIZE, activeRecoRows } from './rows';
+import { RECO_GROUP_SIZE, activeRecoRows, seriesRows } from './rows';
 import { setupThemeRow } from './seasonal';
 import { bindRowEvents } from './events';
 import { keepWindow, loadCovers, recoWindow } from './virtualization';
@@ -30,10 +33,34 @@ function recoContainer() {
 
 function recoSwitchEl() {
   const row = document.querySelector('.pt-switch-row');
-  return row ? row.querySelector('.pt-reco-switch') : null;
+  return row ? row.querySelector(catalog.seriesQuery === null ? '.pt-reco-switch' : '.pt-series-switch') : null;
 }
 
-export function openReco(restore?: Position) {
+export function syncSeriesInput() {
+  const input = document.querySelector<HTMLInputElement>('input.video-search-phrase');
+  if (!input) return;
+  const previous = input.getAttribute('data-pt-placeholder');
+  if (document.body.classList.contains('pt-reco') && catalog.seriesQuery !== null) {
+    if (previous !== null) return;
+    input.setAttribute('data-pt-placeholder', input.placeholder);
+    input.placeholder = 'Hledat seriál';
+    if (catalog.seriesQuery) input.value = catalog.seriesQuery;
+  } else if (previous !== null) {
+    input.placeholder = previous;
+    input.removeAttribute('data-pt-placeholder');
+  }
+}
+
+export function openReco(restore?: Position, query: string | null = restore?.series?.query ?? null) {
+  closeSeries(false);
+  if (catalog.seriesQuery !== query) {
+    discardRows();
+    const field = document.querySelector<HTMLInputElement>('input.video-search-phrase');
+    if (field && field.value === catalog.seriesQuery) field.value = query || '';
+    catalog.seriesQuery = query;
+    hideRecoBackdrop();
+    smoothScrollWindowTo(0, true);
+  }
   document.body.classList.add('pt-reco');
   if (!document.getElementById('pt-reco-fade')) {
     const fade = document.createElement('div');
@@ -41,9 +68,12 @@ export function openReco(restore?: Position) {
     document.body.appendChild(fade);
   }
   activateRecoSwitch();
+  syncSeriesInput();
   const box = recoContainer();
-  loadFavorites();
-  loadTrending();
+  if (query === null) {
+    loadFavorites();
+    loadTrending();
+  }
   if (getTmdbKey()) {
     buildRecoRows(box, restore);
   } else {
@@ -54,6 +84,7 @@ export function openReco(restore?: Position) {
 export function activateRecoSwitch() {
   const sw = recoSwitchEl();
   const row = document.querySelector('.pt-switch-row');
+  row?.querySelector('a.pt-switch--active')?.classList.remove('pt-switch--active');
   if (sw) sw.classList.add('pt-switch--active');
   // původně aktivní stránka (span) jde v režimu doporučení fokusovat
   // a potvrzením se na ni lze vrátit
@@ -72,9 +103,11 @@ export function activateRecoSwitch() {
 }
 
 export function closeReco() {
+  closeSeries(false);
   cancelRestore();
   clearRecoPos();
   document.body.classList.remove('pt-reco');
+  syncSeriesInput();
   hideRecoBackdrop();
   const sw = recoSwitchEl();
   if (sw) sw.classList.remove('pt-switch--active');
@@ -98,7 +131,7 @@ function showRecoGate(box: HTMLElement) {
   gate = document.createElement('form');
   gate.id = 'pt-reco-gate';
   const label = document.createElement('p');
-  label.textContent = 'Zadej heslo pro odemčení doporučení';
+  label.textContent = 'Zadej heslo pro odemčení filmů a seriálů';
   const input = document.createElement('input');
   input.type = 'password';
   input.id = 'pt-reco-pass';
@@ -138,7 +171,7 @@ interface Group { el: HTMLElement; states: Row[]; loaded: boolean }
 let recoGroups: Group[] = [];
 let recoGroupIndex = 0;
 
-export function resetRecoForProfile(focusFirst = false) {
+function discardRows() {
   const rows = document.getElementById('pt-reco-rows');
   if (!rows) return;
   cancelRestore();
@@ -148,6 +181,12 @@ export function resetRecoForProfile(focusFirst = false) {
   recoGroups = [];
   rows.remove();
   document.getElementById('pt-theme-css')?.remove();
+}
+
+export function resetRecoForProfile(focusFirst = false) {
+  if (!document.getElementById('pt-reco-rows')) return;
+  closeSeries(false);
+  discardRows();
   if (document.body.classList.contains('pt-reco')) {
     hideRecoBackdrop();
     buildRecoRows(recoContainer(), undefined, focusFirst);
@@ -174,7 +213,8 @@ function buildRecoRows(box: HTMLElement, restore?: Position, focusFirst = true) 
   // je vždy jen jedna, mezi nimi se přechází šipkou dolů/nahoru na
   // kraji skupiny (další skupina se načte až při prvním zobrazení)
   const half = RECO_GROUP_SIZE;
-  const allRows = activeRecoRows(undefined, adultMode);
+  const allRows = catalog.seriesQuery === null ? activeRecoRows(undefined, adultMode) :
+    seriesRows(adultMode, catalog.seriesQuery, recentSeries().map(item => item.show));
   const initial = restore && restore.g >= 0 && restore.g * half < allRows.length ? restore.g : 0;
   for (let g = 0; g * half < allRows.length; g++) {
     const groupEl = document.createElement('div');
@@ -268,7 +308,8 @@ function showRecoGroup(idx: number) {
   queueCovers();
   if (!group.loaded) {
     group.loaded = true;
-    for (let j = 0; j < group.states.length; j++) loadRecoPage(group.states[j]);
+    const pages = catalog.seriesQuery === '' ? firstSeriesPages(group.states.map(row => row.cfg)) : [];
+    for (let j = 0; j < group.states.length; j++) loadRecoPage(group.states[j], pages[j]);
   }
 }
 
@@ -290,7 +331,7 @@ function activateRecoGroup(idx: number, focusLast: boolean) {
 // Další stránku vyžádáme hned po dokončení předchozí. Při zavření nebo
 // ručním resetu nesmí pozdní odpověď přesunout fokus zpět do řady.
 export let recoRestoring = false;
-let restoreTarget: { row: Row; index: number; timer: number } | null = null;
+let restoreTarget: { row: Row; timer: number; pos: Position } | null = null;
 
 function cancelRestore() {
   if (restoreTarget) clearTimeout(restoreTarget.timer);
@@ -300,26 +341,34 @@ function cancelRestore() {
 
 function restoreRecoFocus(pos: Position) {
   const group = recoGroups[pos.g] || recoGroups[0];
-  const row = group.states[pos.r] || group.states[0];
+  // Po přehrání může přibýt řada naposledy sledovaných seriálů.
+  const source = pos.series && group.states.find(item => item.cfg.title === pos.series?.row);
+  // Při úplně prvním přehrání může historie nahradit poslední sekci.
+  const recent = pos.series && group.states.find(item => item.cfg.recent?.some(m => m.id === pos.series?.selected.show.id));
+  const row = source || recent || group.states[pos.r] || group.states[0];
   recoRestoring = true;
-  restoreTarget = { row, index: pos.c, timer: setTimeout(() => continueRestore(row, true), 20000) };
+  restoreTarget = { row, pos, timer: setTimeout(() => continueRestore(row, true), 20000) };
 }
 
 function continueRestore(row: Row, stop = false) {
   if (!restoreTarget || restoreTarget.row !== row) return;
-  const target = restoreTarget.index;
+  const { pos } = restoreTarget;
+  const target = pos.c;
   if (!stop && row.movies.length <= target && row.base + row.page < row.totalPages) {
     loadRecoPage(row);
     return;
   }
   cancelRestore();
-  const index = Math.min(row.movies.length - 1, target);
+  const savedId = pos.series?.selected.show.id;
+  const found = savedId ? row.movies.findIndex(m => m.id === savedId) : -1;
+  const index = found >= 0 ? found : Math.min(row.movies.length - 1, target);
   if (index < 0 || !document.body.classList.contains('pt-reco')) return;
   recoWindow(row, index);
   const card = row.views[index];
   focusEl(card, true);
   scrollStripToCard(row.strip, card, true);
   scrollWindowToCard(card, true);
+  if (found >= 0) openSeries(card, pos);
 }
 
 // Skeleton karty – drží výšku řady (a rozložení stránky), než dorazí
@@ -345,14 +394,14 @@ function removeRecoSkeletons(strip: HTMLElement) {
   for (let i = 0; i < sk.length; i++) strip.removeChild(sk[i]);
 }
 
-function loadRecoPage(state: Row) {
+function loadRecoPage(state: Row, firstPage?: ReturnType<typeof tmdbFetch>) {
   // první načtení projde vždy (totalPages se zjistí až z odpovědi)
   if (state.loading || (state.page > 0 && state.base + state.page >= state.totalPages)) return;
   state.loading = true;
   const wanted = state.base + state.page + 1;
-  const request = state.personal
+  const request = firstPage || (state.personal
     ? personalPage(state.personal, state.cfg, wanted, !state.page, adultMode)
-    : tmdbFetch(state.cfg, wanted);
+    : tmdbFetch(state.cfg, wanted));
   request
     .then(function (data) {
       if (recoState.indexOf(state) === -1) return;
@@ -372,9 +421,14 @@ function loadRecoPage(state: Row) {
         const m = list[i];
         if (!m.poster_path || (wide && !m.backdrop_path) || state.seen[m.id]) continue;
         state.seen[m.id] = true;
-        const movie = toPoster(m, wide);
+        const movie = toPoster(m, wide, catalog.seriesQuery !== null);
         state.movies.push(movie);
-        trackAvailability(movie);
+        if (!movie.series) trackAvailability(movie);
+      }
+      if (!state.movies.length && catalog.seriesQuery !== null) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Žádné seriály nenalezeny.';
+        state.strip.appendChild(empty);
       }
       recoWindow(state, state.anchor);
       queueCovers();

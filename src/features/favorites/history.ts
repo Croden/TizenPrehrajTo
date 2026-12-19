@@ -1,9 +1,12 @@
+import type { EpisodeRef } from '../../domain/series';
+import { episodeProgress, saveEpisode } from '../../services/seriesHistory';
 import { playbackContext } from '../../services/playbackContext';
 import { adultMode } from '../../core/profile';
 
 interface HistoryItem {
   href: string;
   tmdbId?: number;
+  series?: EpisodeRef;
   title: string;
   thumb: string;
   t: number;
@@ -32,13 +35,18 @@ export function restartVideo() {
 export function followPlayback(video: HTMLVideoElement, notify: (message: string) => void) {
   const title = document.querySelector('h1.title span, h1.title');
   const old = readHistory().filter(entry => entry.href === location.pathname)[0];
+  const context = playbackContext();
+  const series = context?.series || old?.series;
+  const episode = series && episodeProgress(series);
+  const resume = episode && (!old || episode.t > old.t) ? episode : old;
   const entry: HistoryItem = {
     href: location.pathname,
-    tmdbId: playbackContext()?.id || old?.tmdbId,
+    tmdbId: context?.id || old?.tmdbId,
+    series,
     title: (title?.querySelector('span')?.textContent || title?.textContent || document.title || '').replace(/\s+/g, ' ').trim(),
     thumb: document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '',
     t: Date.now(),
-    position: old?.position, duration: old?.duration, finished: old?.finished,
+    position: resume?.position, duration: resume?.duration, finished: resume?.finished,
   };
   let playing = !video.paused;
   let restored = false;
@@ -63,6 +71,7 @@ export function followPlayback(video: HTMLVideoElement, notify: (message: string
     entry.t = saved = Date.now();
     const list = readHistory().filter(item => item.href !== entry.href);
     list.unshift(entry);
+    if (entry.series) saveEpisode(entry.series, entry);
     try { localStorage.setItem(historyKey(), JSON.stringify(list.slice(0, HISTORY_MAX))); } catch (e) {}
   }
   restart = () => {

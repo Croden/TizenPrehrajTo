@@ -11,6 +11,7 @@ Aplikace rozšiřuje existující web prehrajto.cz. Hostitelská stránka dodáv
 | Režim doporučení a jazyka | [profile.ts](../src/core/profile.ts), [profileSwitch.ts](../src/features/profileSwitch.ts) | profile, unit/domain, unit/detection |
 | Změny DOM hostitele | [observeLayout.ts](../src/features/observeLayout.ts), [layout.ts](../src/features/layout.ts) | ui, recycling, bestfav |
 | Řady, sezóny, karty, návrat z hledání | [recommendations](../src/features/recommendations/) | reco, restore, recycling, season, performance |
+| Seriály, řady, epizody a pokračování | [katalog](../src/services/seriesCatalog.ts), [detail a hledání](../src/features/series/), [párování](../src/domain/series.ts), [historie](../src/services/seriesHistory.ts) | series, unit/series, dev |
 | Řada Pro vás | [výběr filmů](../src/domain/personal.ts), [dotazy TMDB](../src/services/personal.ts), [historie](../src/features/favorites/history.ts) | personal, unit/personal |
 | Výběr titulu, verze a parsování titulků | [domain](../src/domain/) | unit/domain, unit/detection |
 | Hledání a práce s oblíbenými | [search](../src/features/search/), [favorites](../src/features/favorites/) | movie, bestfav, badges, personal |

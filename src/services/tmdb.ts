@@ -1,3 +1,4 @@
+import type { EpisodeDetail, SeriesDetail } from '../domain/series';
 import type { MovieDetail, RowConfig, TmdbResult } from '../domain/types';
 
 const TMDB_ENC = __ENCRYPTED__;
@@ -50,6 +51,14 @@ export function searchTmdb(kind: 'movie' | 'multi', query: string, year?: string
   const params = '&include_adult=false&query=' + encodeURIComponent(query) +
     (year ? '&primary_release_year=' + year : '');
   return tmdbGet<TmdbPage>('/search/' + kind, params);
+}
+
+export function seriesDetail(id: number) {
+  return tmdbGet<SeriesDetail>('/tv/' + id, '');
+}
+
+export function seasonDetail(id: number, season: number) {
+  return tmdbGet<{ episodes: EpisodeDetail[] }>('/tv/' + id + '/season/' + season, '');
 }
 
 export function movieDetail(id: number) {

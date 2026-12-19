@@ -4,11 +4,11 @@ import { markFavoriteCard } from '../../services/favorites';
 import { register, type Card, type Row, type Poster } from './state';
 
 const images = 'https://image.tmdb.org/t/p/';
-export function toPoster(movie: TmdbResult, wide: boolean): Poster {
+export function toPoster(movie: TmdbResult, wide: boolean, series = false): Poster {
   return {
-    id: movie.id,
+    id: movie.id, series,
     title: movie.title || movie.name || '',
-    orig: movie.original_title || '',
+    orig: movie.original_title || movie.original_name || '',
     year: (movie.release_date || movie.first_air_date || '').slice(0, 4),
     language: movie.original_language,
     vote: movie.vote_average || 0,
@@ -42,13 +42,15 @@ export function bindCard(row: Row, index: number, reusable?: Card): Card {
   card.__ptState = row;
   card.__ptIdx = index;
   card.className = 'pt-reco-card' + (row.cfg.wide ? ' pt-reco-card--wide' : '');
-  card.href = '/hledej/' + encodeURIComponent(movie.title);
+  card.href = movie.series ? '#serial-' + movie.id : '/hledej/' + encodeURIComponent(movie.title);
   card.querySelector('.pt-reco-title')!.textContent = movie.title;
   card.querySelector('.pt-reco-year')!.textContent = movie.year;
   const rating = card.querySelector<HTMLElement>('.pt-reco-rating')!;
   rating.textContent = movie.vote ? '★ ' + movie.vote.toFixed(1) : '';
   register(card);
-  markFavoriteCard(card);
-  bindAvailability(card);
+  if (!movie.series) {
+    markFavoriteCard(card);
+    bindAvailability(card);
+  }
   return card;
 }

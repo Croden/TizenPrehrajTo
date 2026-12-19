@@ -1,6 +1,6 @@
 # TizenPrehrajTo
 
-[prehrajto.cz](https://prehrajto.cz/) upravené pro televizi: ovládání dálkovým ovladačem, doporučení filmů ve stylu Netflixu a přehrávání přes celou obrazovku. Funguje na **Samsung TV (Tizen)** přes TizenBrew, na **LG TV (webOS)** a na **Android TV / Google TV** (televize, boxy, projektory) jako samostatná aplikace.
+[prehrajto.cz](https://prehrajto.cz/) upravené pro televizi: ovládání dálkovým ovladačem, nabídka filmů a seriálů a přehrávání přes celou obrazovku. Funguje na **Samsung TV (Tizen)** přes TizenBrew, na **LG TV (webOS)** a na **Android TV / Google TV** (televize, boxy, projektory) jako samostatná aplikace.
 
 ## Samsung TV (Tizen)
 
@@ -43,10 +43,11 @@ Nové verze si aplikace stahuje sama na pozadí a použije je při dalším spu�
 ## Ovládání
 
 - **Šipky** a **OK** – pohyb a výběr, **Zpět** – předchozí stránka (na oblíbených ukončí aplikaci)
+- V záložce **Seriály** vyber poster nebo vyhledej seriál podle názvu. Mezi díly se posouváš **doleva a doprava** po jednom, **nahoru a dolů** po pěti. Šipkou **nahoru** z prvního řádku se dostaneš k výběru řady. **OK** na dílu vyhledá video. Při dalším otevření se vybere rozkoukaný nebo následující díl.
 - **Doleva** z vyhledávacího pole přejde na **EN** nebo **CZ**, pokud má film odlišné názvy. **OK** vyhledá stejný film ve druhém jazyce.
 - **Doprava** na konci vyhledávacího pole přejde na přepínač dětského a dospělého režimu. **OK** změní režim, **doleva** se vrátíš do pole.
 - **Při přehrávání:** OK = pauza/přehrát, šipky doleva/doprava = převíjení, fungují i tlačítka Play/Pause, Stop a převíjení
 - **Šipka nahoru** při přehrávání pustí video od začátku. Rozkoukané video jinak pokračuje pět sekund před uloženou pozicí.
 - **Channel ▲** – zvuková stopa, **Channel ▼** – titulky (na Android TV přepíná titulky i tlačítko **Menu** – pro ovladače bez Channel)
 
-Při prvním otevření doporučení je potřeba zadat heslo k API klíči TMDB.
+Při prvním otevření záložky **Filmy** nebo **Seriály** je potřeba zadat heslo k API klíči TMDB.

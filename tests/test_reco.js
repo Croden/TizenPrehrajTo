@@ -1,4 +1,4 @@
-// Stránka Doporučení: brána s heslem, řady karet, navigace, infinite
+// Stránka Filmy: brána s heslem, řady karet, navigace, infinite
 // loading, BACK. Spouštět z kořene repa: npm run test:ui -- test_reco.js
 const { loadMod, ok, test, context, expect, ready, rowsReady } = require('./helper');
 const MOD = loadMod();
@@ -47,7 +47,7 @@ test('reco', async ({ browser }) => {
 
   // 1. třetí přepínač existuje
   const sw = page.locator('.pt-switch-row .pt-reco-switch');
-  ok('přepínač Doporučení existuje', await sw.count() === 1);
+  ok('přepínač Filmy existuje', await sw.count() === 1);
 
   // 2. klik → brána (bez klíče v localStorage)
   await sw.click();

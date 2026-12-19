@@ -93,7 +93,7 @@ function isFavoriteMovie(m: import('../domain/types').Movie) {
 }
 
 export function markFavoriteCard(card: import('../features/recommendations/state').Card) {
-  if (!card.__ptMovie) return;
+  if (!card.__ptMovie || card.__ptMovie.series) return;
   card.classList.toggle('pt-reco-card--fav', isFavoriteMovie(card.__ptMovie));
 }
 

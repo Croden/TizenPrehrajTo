@@ -32,7 +32,7 @@ export function mountLanguageSwitch() {
   button.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">' +
     '<circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>' + (toCzech ? 'CZ' : 'EN');
   button.onclick = () => {
-    saveSearchContext(movie, query, english);
+    saveSearchContext(movie, query, { english });
     // Jeden krok Zpět vrátí poster i po několika změnách jazyka.
     location.replace('/hledej/' + encodeURIComponent(query));
   };
@@ -50,18 +50,18 @@ export function mountLanguageSwitch() {
 // omezená stránka nesmějí samy přepnout jazyk nebo vytvořit smyčku.
 export function tryAlternateSearch() {
   const ctx = readSearchContext();
-  if (!ctx?.auto || !document.getElementById('snippet-videoListing-videoListingWrapper')) return;
+  if (ctx?.series || !ctx?.auto || !document.getElementById('snippet-videoListing-videoListingWrapper')) return;
   const first = searchPhrase();
   // Při obnově stránky nebo opakování stejného dotazu už rozhoduje uživatel.
-  saveSearchContext(ctx, first, ctx.english);
+  saveSearchContext(ctx, first, { english: ctx.english });
   if (location.search || document.querySelector('.pt-best')) return;
-  function replace(english: string) {
+  const replace = (english: string) => {
     if (!english) return;
     const query = first === english ? ctx.title : english;
     if (query === first) return;
-    saveSearchContext(ctx, query, english, false, first);
+    saveSearchContext(ctx, query, { english, missed: first });
     location.replace('/hledej/' + encodeURIComponent(query));
-  }
+  };
   if (ctx.english) return replace(ctx.english);
   // Pomalý překlad už nesmí přerušit ruční práci s výsledky.
   let cancelled = false;

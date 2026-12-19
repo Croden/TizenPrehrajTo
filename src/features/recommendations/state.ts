@@ -1,6 +1,7 @@
 import type { Movie, RowConfig, PersonalSelection } from '../../domain/types';
 
 export interface Poster extends Movie {
+  series?: boolean;
   cover: string;
   backdrop: string;
 }
@@ -31,10 +32,12 @@ export interface Row {
   seen: Record<number, boolean>;
 }
 export const recoState: Row[] = [];
+// null = Filmy, prázdný dotaz = úvodní nabídka Seriálů.
+export const catalog: { seriesQuery: string | null } = { seriesQuery: null };
 
 // Jen připojené karty. Po návratu do okna se štítky obnoví z dat filmu a cache.
 const byTitle: Record<string, Card[]> = Object.create(null);
-export const availKey = (m: Movie) => m.id ? 'tmdb:' + m.id : m.year + '|' + m.title;
+export const availKey = (m: Movie & { series?: boolean }) => m.series ? 'tv:' + m.id : m.id ? 'tmdb:' + m.id : m.year + '|' + m.title;
 
 export function register(card: Card) {
   const key = availKey(card.__ptMovie);

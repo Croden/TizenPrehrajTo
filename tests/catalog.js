@@ -14,6 +14,29 @@ function movie(id) {
 
 function catalog(url) {
   const { pathname, searchParams: params } = new URL(url, 'https://api.themoviedb.org');
+  if (pathname === '/3/discover/tv' || pathname === '/3/search/tv' || pathname.startsWith('/3/tv/')) {
+    const names = { 456: 'Simpsonovi', 1418: 'Teorie velkého třesku', 2190: 'South Park', 20475: 'Pat a Mat' };
+    const show = id => ({ id, name: names[id] || 'Seriál ' + id, original_name: names[id] || 'Series ' + id,
+      first_air_date: '1997-08-13', original_language: 'en', vote_average: 8.4,
+      poster_path: '/' + id + '.jpg', backdrop_path: '/scene-' + id + '.jpg' });
+    if (pathname.includes('/season/')) return { episodes: [1,2].map(episode_number => ({
+      episode_number, still_path: '/still-' + episode_number + '.jpg', name: 'Epizoda ' + episode_number, runtime: 22, overview: 'Další příběh ze života v horském městečku.'
+    })) };
+    if (pathname.startsWith('/3/tv/')) return { ...show(Number(pathname.split('/')[3])),
+      genres: [{name:'Komedie'}], overview: 'Čtyři kamarádi z městečka South Park v Coloradu.',
+      seasons: [0,1,2].map(season_number => ({ season_number, episode_count: 2 })) };
+    const page = Number(params.get('page'));
+    const genre = Number(params.get('with_genres')) || 0;
+    const ids = Array.from({length:20}, (_,i) => 100000 + genre*100 + page*20 + i);
+    if (page === 1) {
+      // Překryv žánrů jako na živém TMDB, včetně společného prvního posteru.
+      ids[0] = 65733;
+      if (genre === 35) ids.splice(4,3,1418,2190,456);
+      if (params.get('with_original_language') === 'cs') ids[1] = 20475;
+      if (pathname === '/3/search/tv') ids[0] = 2190;
+    }
+    return { page, total_pages: 3, results: ids.map(show) };
+  }
   if (pathname.startsWith('/3/search/')) {
     const id = queries.indexOf(params.get('query')) + 1;
     const match = movie(id);

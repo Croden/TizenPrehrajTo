@@ -1,3 +1,4 @@
+import { refreshSeries } from './features/series/detail';
 import { refreshHistory } from './features/favorites/history';
 import { refreshProfile } from './core/profile';
 import { applyProfile } from './features/profileSwitch';
@@ -55,7 +56,7 @@ function start() {
       document.documentElement.classList.remove('pt-loading');
       if (document.body.classList.contains('pt-favorites')) reloadAvailability();
       if (refreshProfile()) applyProfile(true);
-      else refreshHistory();
+      else { refreshHistory(); refreshSeries(); }
     }
   });
 

@@ -179,7 +179,7 @@ export function addSwitchButton() {
   } else if (wp) {
     row.appendChild(makeSwitch('Právě sledované uživateli', wp));
   }
-  const reco = makeSwitch('Doporučení', '#doporuceni');
+  const reco = makeSwitch('Filmy', '#filmy');
   reco.classList.add('pt-reco-switch');
   reco.addEventListener('click', function (ev) {
     ev.preventDefault();
@@ -187,6 +187,14 @@ export function addSwitchButton() {
     openReco();
   });
   row.appendChild(reco);
+  const series = makeSwitch('Seriály', '#serialy');
+  series.classList.add('pt-series-switch');
+  series.addEventListener('click', ev => {
+    ev.preventDefault();
+    clearRecoPos();
+    openReco(undefined, '');
+  });
+  row.appendChild(series);
   header.appendChild(row);
   if (document.body.classList.contains('pt-reco')) activateRecoSwitch();
 }

@@ -4,6 +4,13 @@
 
 ## Vydané verze
 
+### [v1.27.0](https://github.com/Croden/TizenPrehrajTo/compare/v1.26.2...v1.27.0) · 2026-12-19
+
+- Záložka Doporučení se jmenuje Filmy. Vedle ní jsou Seriály s vlastní nabídkou posterů a vyhledáváním podle názvu.
+- Ve dvou skupinách po osmi sekcích najdete mimo jiné známé komedie, české seriály, klasiku a minisérie na víkend. V dětském režimu se z doporučení vynechává žánr Krimi.
+- Díl vyberete v mřížce s náhledy, popisy a stavem sledování. Po návratu se vybere rozkoukaný nebo další díl, i když už patří do nové řady.
+- Hledání dílu zkouší český i původní název seriálu a zápisy jako `S01E01` a `1x1`.
+
 ### [v1.26.2](https://github.com/Croden/TizenPrehrajTo/compare/v1.26.1...v1.26.2) · 2026-12-19
 
 - Při otevření výsledků hledání se vybere doporučená dlaždice i při pomalém načítání údajů o filmu.

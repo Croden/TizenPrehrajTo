@@ -1,6 +1,7 @@
+import type { EpisodeRef } from '../../domain/series';
 import { adultMode } from '../../core/profile';
 import type { Position } from '../../domain/types';
-import { recoState } from './state';
+import { catalog, recoState, type Card } from './state';
 
 // ----- poslední pozice v doporučeních -----
 // Po výběru posteru se hledaná stránka načítá celá znovu, takže BACK
@@ -10,7 +11,7 @@ import { recoState } from './state';
 const RECO_POS_KEY = 'tizenprehrajto.recoPos';
 const RECO_POS_TTL = 6 * 60 * 60 * 1000;
 
-export function saveRecoPos(card: import('./state').Card) {
+export function saveRecoPos(card: Card, selected?: EpisodeRef) {
   const strip = card.parentElement;
   const rowEl = card.closest('.pt-reco-row');
   const groupEl = card.closest('.pt-reco-group');
@@ -24,6 +25,7 @@ export function saveRecoPos(card: import('./state').Card) {
       r: Array.prototype.indexOf.call(groupEl.children, rowEl),
       c: typeof card.__ptIdx === 'number' ? card.__ptIdx : Array.prototype.indexOf.call(strip.children, card),
       adult: adultMode,
+      series: selected ? { query: catalog.seriesQuery, selected, row: card.__ptState.cfg.title } : undefined,
       personal: card.__ptState.personal,
       bases: bases,
       t: Date.now(),
@@ -40,6 +42,8 @@ export function readRecoPos(): Position | null {
     const pos = JSON.parse(localStorage.getItem(RECO_POS_KEY) || 'null');
     if (!pos || !validIndex(pos.g) || !validIndex(pos.r) || !validIndex(pos.c) ||
         pos.c >= 10000 || !validIndex(pos.t) || Date.now() - pos.t > RECO_POS_TTL) return null;
+    if (pos.series && (typeof pos.series.query !== 'string' || !validIndex(pos.series.selected?.show?.id) ||
+        !validIndex(pos.series.selected.season) || !validIndex(pos.series.selected.episode))) return null;
     // Po změně režimu ve výsledcích se vrátíme do nové nabídky od začátku.
     if (!!pos.adult !== adultMode) return { g: 0, r: 0, c: 0, bases: [], t: pos.t };
     return pos;

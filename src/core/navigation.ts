@@ -6,7 +6,7 @@ import { ensureInWindow, scrollStripToCard, windowScrollY } from './scroll';
 // ------------------------------------------------------------------
 const FOCUS_SELECTORS: Record<string, string> = {
   home: 'input.video-search-phrase, .header__links a[href="#login"]',
-  favorites: 'input.video-search-phrase, a.pt-switch, span.pt-reco-return, .pt-filter-group a, .pt-filter-group button, a.pt-hist-card, a.video--link, .pagination a, #pt-reco-gate input, #pt-reco-gate button, .pt-reco-card',
+  favorites: 'input.video-search-phrase, a.pt-switch, span.pt-reco-return, .pt-filter-group a, .pt-filter-group button, a.pt-hist-card, a.video--link, .pagination a, #pt-reco-gate input, #pt-reco-gate button, .pt-reco-card, .pt-season-active, .pt-episode:enabled',
   search: 'input.video-search-phrase, .button--filters, #snippet-videoListing-videoListingWrapper a.video--link, .pagination a',
   other: 'main a[href], main button, main input:not([type=hidden]), .header__links a, input.video-search-phrase',
 };

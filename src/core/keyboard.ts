@@ -2,7 +2,9 @@ import { restartVideo } from '../features/favorites/history';
 import type { Card } from '../features/recommendations/state';
 import { autoResolveFavDialog, markExisting, snapshotBoxes } from '../features/favorites/dialog';
 import { cycleAudio, cycleSubtitles, seek, togglePlay } from '../features/player/player';
-import { closeReco, recoNavHorizontal, recoNavVertical } from '../features/recommendations/index';
+import { seriesKey } from '../features/series/detail';
+import { catalog } from '../features/recommendations/state';
+import { closeReco, openReco, recoNavHorizontal, recoNavVertical } from '../features/recommendations/index';
 import { closeSuggestOverlay, openSuggestOverlay, submitSearch } from '../features/search/suggest';
 import { noteFavoriteToggle } from '../services/favorites';
 import { activeVideo, openDialog, pageType } from './dom';
@@ -19,6 +21,11 @@ export function onKeyDown(e: KeyboardEvent) {
   const dialog = openDialog();
 
   const code = keyOf(e);
+  if (!dialog && seriesKey(code, active)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   // Z pole po příchodu z výsledků lze rovnou na obě strany.
   // Při editaci nejdřív dojet kurzorem na okraj textu.
   if (!dialog && (code === KEY.LEFT || code === KEY.RIGHT) && active instanceof HTMLInputElement &&
@@ -66,7 +73,8 @@ export function onKeyDown(e: KeyboardEvent) {
       } else if (active && active.id === 'pt-reco-pass') {
         active.blur();
       } else if (document.body.classList.contains('pt-reco')) {
-        closeReco();
+        if (catalog.seriesQuery) openReco(undefined, '');
+        else closeReco();
       } else if (type === 'home' ||
                  (type === 'favorites' && location.pathname.indexOf('/oblibena-videa') === 0)) {
         exitApp();
@@ -169,7 +177,10 @@ export function onKeyDown(e: KeyboardEvent) {
           active.classList.contains('video-search-phrase')) {
         e.preventDefault();
         e.stopPropagation();
-        submitSearch(active as HTMLInputElement);
+        const input = active as HTMLInputElement;
+        if (document.body.classList.contains('pt-reco') && catalog.seriesQuery !== null) {
+          openReco(undefined, input.value.trim());
+        } else submitSearch(input);
         return;
       }
       // Enter na srdíčku jen přepne oblíbené, nesmí otevřít video;

@@ -42,6 +42,15 @@ test('offline náhled znovu načte styly a TypeScript bez přístupu k síti', a
     await expect(page.locator('#pt-movie')).toBeVisible();
     await page.goto(base + '/oblibena-videa/?favorites');
     await expect(page.locator('.video--link:focus')).toBeVisible();
+    await page.click('.pt-series-switch');
+    await expect(page.locator('.pt-reco-card:focus')).toContainText('Simpsonovi');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.pt-reco-card:focus')).toContainText('South Park');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.pt-episode:focus')).toContainText('S01E01');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.pt-best a:focus')).toContainText('South Park S01E01');
     expect(external).toEqual([]);
   } finally {
     if (server.exitCode === null && server.signalCode === null) {

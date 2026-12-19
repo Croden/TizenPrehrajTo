@@ -5,7 +5,7 @@ const { rollup, watch } = require('rollup');
 const { assertES5, assertTVStyles } = require('./scripts/compatibility');
 
 const styles = ['base', 'search', 'favorites', 'grid', 'player', 'recommendations',
-  'seasonal', 'posters', 'best', 'history', 'video', 'movie'];
+  'seasonal', 'posters', 'best', 'history', 'video', 'movie', 'series'];
 
 function options() {
   const output = {

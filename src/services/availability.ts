@@ -50,7 +50,7 @@ export function cancelAvailabilityQueue() {
 
 export function reloadAvailability() {
   reloadChecks();
-  allRecoCards().forEach(bindAvailability);
+  allRecoCards().filter(card => !card.__ptMovie.series).forEach(bindAvailability);
 }
 
 function applyAvailability(card: Card, entry: Availability) {
@@ -364,7 +364,7 @@ export function loadTrending() {
       const cards = allRecoCards();
       for (let k = 0; k < cards.length; k++) {
         const m = cards[k].__ptMovie;
-        const e = m && availCacheGet(m);
+        const e = m && !m.series && availCacheGet(m);
         if (e) applyAvailability(cards[k], e);
       }
     });

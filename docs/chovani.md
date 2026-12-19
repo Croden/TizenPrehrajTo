@@ -4,7 +4,7 @@
 
 ## Start a ovládání
 
-Při spuštění na oblíbených se otevřou Doporučení. `pt-launched` v sessionStorage rozliší další otevření v téže relaci. Přesměrování z hlavní stránky na oblíbená má 15sekundovou pojistku pro nepřihlášeného uživatele.
+Při spuštění na oblíbených se otevřou Filmy. `pt-launched` v sessionStorage rozliší další otevření v téže relaci. Přesměrování z hlavní stránky na oblíbená má 15sekundovou pojistku pro nepřihlášeného uživatele.
 
 Šipka dolů u vyhledávacího pole přesune fokus do vlastní kopie našeptávače. Zpět z pole vybere první návrh, pokud existuje. Zpět ze seznamu vrátí fokus do pole. U videa jde šipka dolů nejprve na srdíčko, pokud existuje. Při úpravách `tidyFavoritesLayout` vždy prověř, že se v hlavní části stránky neztratí vlastní prvky modu včetně `#pt-reco` a historie.
 
@@ -14,7 +14,17 @@ Z konce vyhledávacího pole vede šipka doprava na přepínač. OK mění reži
 
 Režim pro dospělé nabízí mimo jiné sci-fi, horory, krimi a thrillery. Oba režimy mají dvě skupiny po osmi řadách a sezónní vánoční scénu. Změna hned obnoví nabídku nebo výběr nejlepší verze. Když se režim změnil během hledání, návrat do doporučení otevře první řadu. Režimy upravují doporučení a jazykovou preferenci. Dětský režim nezamyká obsah webu ani nefiltruje věkovou přístupnost.
 
-## Doporučení od 1.13.0
+## Seriály od 1.27.0
+
+Záložka používá stejnou navigaci mezi postery jako Filmy a dvě skupiny po osmi sekcích. Jakmile uživatel přehraje díl, nabídku otevírají Naposledy sledované seriály a z první osmičky vypadnou Skryté klenoty. [Katalog](../src/services/seriesCatalog.ts) načítá sekce souběžně, ale vybírá postery v pořadí sekcí. Tituly viditelné výše ve stejné skupině odsouvá doprava. Dětský režim z doporučení vynechává žánr Krimi podle TMDB. Ruční hledání a historie tímto filtrem neprocházejí.
+
+Horní pole po potvrzení hledá názvy v TMDB. Zpět z výsledků vrátí nabídku seriálů. OK na posteru otevře [detail](../src/features/series/detail.ts) s řadami z TMDB. Speciály (řada 0) a budoucí řady se vynechávají. Díly se načítají jen pro vybranou řadu, náhledy pro viditelné a sousední řádky. Doleva a doprava vybírá sousední díl, na krajích celé mřížky přepíná řady. Nahoru a dolů skáče o řádek po pěti dílech. Nahoru z prvního řádku vede na výběr řady, kde doleva a doprava mění řadu a OK nebo dolů vrací výběr na díly.
+
+Teprve OK na dílu otevře vyhledávání videa. [Párování](../src/domain/series.ts) vyžaduje shodu názvu seriálu, řady a dílu. Hledání zkouší nejdřív zápis `S01E01`, pak `1x1`. V dětském režimu má přednost český název, v dospělém původní. Automatické přepínání končí při shodě, zásahu uživatele, zapnutém filtru nebo omezení webu. Zpět vrací na seznam dílů a pak na poster. Výsledky seriálů se nezapisují do dostupnosti filmů.
+
+[Přehled sledování](../src/services/seriesHistory.ts) uchovává na zařízení až 30 naposledy přehrávaných seriálů v každém režimu (`tizenprehrajto.series` a `tizenprehrajto.series.adult`). Do historie se přidá až přehrané video. U starších videí bez ID seriálu se stav odhaduje podle názvu z běžné historie. Po dokoukání se vybere další nedokoukaná epizoda i přes hranici řad. Při návratu bez přehrání se zachová ruční výběr.
+
+## Filmy (dříve Doporučení)
 
 [Konfigurace řad](../src/features/recommendations/rows.ts) definuje 16 řad ve dvou skupinách po osmi. V každé skupině jsou dvě běžné řady, zvýrazněná řada, dvě běžné, široká a další dvě běžné. Volba `shuffle` určuje počet možných počátečních stránek. Šipka dolů z poslední řady otevře další skupinu. Doprava se průběžně doplňují stránky TMDB. Podrobnosti o recyklaci karet a obrázcích popisuje [virtualizace](architektura.md#doporučení).
 

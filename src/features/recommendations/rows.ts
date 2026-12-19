@@ -1,5 +1,5 @@
 import { familyGenres } from '../../domain/personal';
-import type { RowConfig } from '../../domain/types';
+import type { RowConfig, TmdbResult } from '../../domain/types';
 
 // ------------------------------------------------------------------
 // Doporučení – vlastní stránka s řadami filmů z TMDB (jako knihovna
@@ -116,5 +116,52 @@ export function activeRecoRows(d = recoNow(), adult = false) {
       rows[s.restyle[j].index] = copy;
     }
   }
+  return rows;
+}
+
+// Počet hodnocení zvýhodní dlouhodobě známé seriály. Aktuální
+// popularitu používáme v samostatné sekci Populární.
+export function seriesRows(adult: boolean, query: string, recent: TmdbResult[]): RowConfig[] {
+  if (query) return [{ title: 'Seriály pro „' + query + '“', path: '/search/tv', params: '&query=' + encodeURIComponent(query) }];
+  function discover(title: string, filter: string, sort = 'vote_count.desc'): RowConfig {
+    return { title, path: '/discover/tv', params: '&sort_by=' + sort + filter +
+      (filter.indexOf('first_air_date.lte=') < 0 ? '&first_air_date.lte=@today' : '') + (adult ? '' : '&without_genres=80') };
+  }
+  const genre = (title: string, id: number) => discover(title, '&with_genres=' + id);
+  const comedy = genre('Komedie', 35);
+  comedy.priorityIds = [456, 1418, 2190, 1668, 1100, 2316, 48891]; // Simpsonovi, Teorie velkého třesku, South Park…
+  const czech = discover('České seriály', '&with_original_language=cs');
+  // Comeback, MOST!, Arabela, Návštěvníci, Chalupáři a Lajna.
+  czech.priorityIds = [19384, 85328, 17784, 5464, 5322, 74401];
+  const animated = genre('Animované', 16);
+  animated.priorityIds = [1434, 246, 94605, 60625, 91363, 37854];
+  const newShows = discover('Nové seriály', '&first_air_date.gte=@today-180&vote_count.gte=10');
+  const popular = discover('Populární', '&vote_count.gte=1500', 'popularity.desc');
+  const family = genre('Rodinné', 10751);
+  const drama = genre('Drama', 18);
+  const profile = adult ? genre('Krimi', 80) : genre('Pro děti', 10762);
+  const fantasy = genre('Sci-fi a fantasy', 10765);
+  const history: RowConfig = { title: 'Naposledy sledované seriály', recent, path: '', params: '' };
+  const hidden = discover('Skryté klenoty', '&vote_average.gte=7.7&vote_count.gte=200&vote_count.lte=1000');
+  // Stejně jako u filmů je třetí řada zvýrazněná a šestá široká.
+  const rows = recent.length
+    ? [history, comedy, newShows, czech, profile, popular, animated, fantasy]
+    : [comedy, czech, newShows, profile, animated, popular, fantasy, hidden];
+  newShows.boxed = true;
+  popular.wide = true;
+  const classic = discover('Seriálová klasika', '&first_air_date.lte=2005-12-31');
+  classic.boxed = 'yellow';
+  const best = discover('Vysoce hodnocené', '&vote_count.gte=2000', 'vote_average.desc');
+  best.wide = true;
+  rows.push(
+    discover('Minisérie na víkend', '&with_type=2'),
+    adult ? drama : family,
+    classic,
+    genre('Akční a dobrodružné', 10759),
+    genre('Mysteriózní', 9648),
+    best,
+    genre('Dokumentární', 99),
+    adult ? family : drama,
+  );
   return rows;
 }

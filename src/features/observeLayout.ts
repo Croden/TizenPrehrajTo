@@ -1,3 +1,4 @@
+import { syncSeriesInput } from './recommendations/index';
 import { refreshSearchResults } from '../core/lifecycle';
 import { mountLanguageSwitch } from './search/language';
 import { mountProfileSwitch } from './profileSwitch';
@@ -40,6 +41,7 @@ export function observeLayout(type: string) {
       if (type === 'home') alignPremiumToSearch();
       if (type === 'favorites') {
         addSwitchButton();
+        syncSeriesInput();
         if (tidyFavoritesLayout()) renderHistory();
         moveTimeFilters();
       }

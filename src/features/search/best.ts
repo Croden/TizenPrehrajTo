@@ -1,3 +1,4 @@
+import { matchesEpisode } from '../../domain/series';
 import { updateFromSearch } from '../../services/availabilityCache';
 import { compatibilityPenalty } from '../../services/playbackFeedback';
 import { describeVideo, qualityLabel } from '../../domain/videoInfo';
@@ -56,11 +57,21 @@ export function injectBestPick() {
     }
     if (!ctx && !adultMode) continue;
     const fav = isFavoriteHref(item.href);
-    if (fav ? !isFavoriteVersion(item, movie) : !isUsableVersion(item, movie.runtime) || !isMovieVersion(item, movie)) continue;
+    if (ctx?.series) {
+      const match = matchesEpisode(item.title, movie, ctx.series);
+      wrappers[i].classList.toggle('pt-other-episode', !match);
+      if (!match) continue;
+      const duration = item.duration;
+      const runtime = ctx.series.runtime;
+      if (!fav && duration && runtime) {
+        const ratio = duration / (runtime * 60);
+        if (ratio < .6 || ratio > 1.5) continue;
+      }
+    } else if (fav ? !isFavoriteVersion(item, movie) : !isUsableVersion(item, movie.runtime) || !isMovieVersion(item, movie)) continue;
     const sc = scoreVersion(item, adultMode, info) - compatibilityPenalty(info) + (fav ? 10000 : 0);
     if (!best || sc > best.sc) best = { el: wrappers[i], sc, fav };
   }
-  updateFromSearch(movie, items, ctx?.query || (movie.orig === searchPhrase() ? movie.orig : movie.title), ctx?.missed);
+  if (!ctx?.series) updateFromSearch(movie, items, ctx?.query || (movie.orig === searchPhrase() ? movie.orig : movie.title), ctx?.missed);
   if (current && best && current.__ptOrig === best.el) {
     current.classList.toggle('pt-best--fav', best.fav);
     lastPick = current;
@@ -69,6 +80,7 @@ export function injectBestPick() {
   current?.remove();
   lastPick = null;
   if (!best) return true;
+  if (ctx?.series) document.querySelector('.pt-no-episode')?.remove();
   const clone = best.el.cloneNode(true) as HTMLElement;
   clone.classList.add('pt-best');
   if (best.fav) clone.classList.add('pt-best--fav');

@@ -45,6 +45,8 @@ export interface RowConfig {
   snow?: boolean;
   wide?: boolean;
   personal?: boolean;
+  recent?: TmdbResult[];
+  priorityIds?: number[];
 }
 
 export interface WatchedFilm {
@@ -59,6 +61,7 @@ export interface PersonalSelection {
 }
 
 export interface Position {
+  series?: { query: string; selected: import('./series').EpisodeRef; row: string };
   personal?: PersonalSelection;
   g: number;
   r: number;
